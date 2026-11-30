@@ -1,0 +1,44 @@
+name: Set up processing backends
+description: Install the shared backend environment and current companion APIs.
+inputs:
+  environment-name:
+    description: Name of the micromamba environment.
+    default: httomo-backends-ci
+runs:
+  using: composite
+  steps:
+    - uses: mamba-org/setup-micromamba@v2
+      with:
+        environment-name: ${{ inputs.environment-name }}
+        environment-file: docs/source/template-conda-requirements.yml
+        post-cleanup: all
+        init-shell: bash
+    # Current wrappers use the geometry/reconstruction APIs from these checkouts.
+    - uses: actions/checkout@v4
+      with:
+        repository: dkazanc/ToMoBAR
+        ref: master
+        path: _ci/ToMoBAR
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: DiamondLightSource/httomolib
+        ref: main
+        path: _ci/httomolib
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: DiamondLightSource/httomolibgpu
+        ref: main
+        path: _ci/httomolibgpu
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Install companion libraries
+      shell: bash -el {0}
+      run: |
+        python -m pip install --no-deps ./_ci/ToMoBAR ./_ci/httomolib ./_ci/httomolibgpu
+        for library in ToMoBAR httomolib httomolibgpu; do
+          git -C "_ci/$library" log -1 --format='%H %s'
+        done

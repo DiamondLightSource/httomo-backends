@@ -24,7 +24,7 @@ dev_template = "{tag}"
 
 [project]
 name = "httomo-backends"
-version = "1.3.1"
+dynamic = ["version"]
 description = "Supplementary files for HTTomo backends."
 readme = "README.rst"
 license = {text = "BSD-3-Clause"}
@@ -113,4 +113,5 @@ filterwarnings = [
 ]
 markers = [
     "cupy: GPU dependent tests (deselect with '-m \"not cupy\"')",
+    "backend_templates: requires templates generated from the processing backends",
 ]

@@ -6,9 +6,10 @@ channels:
 dependencies:
   - python=3.12
   - pip
-  - numpy
+  - numpy=2.4.*
   - tomopy=1.15.3
   - cupy=14.2.*
+  - cuda-version=12.6
   - astra-toolbox>=2.5
   - scipy
   - pillow

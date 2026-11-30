@@ -56,8 +56,9 @@ or on Windows::
 This imports the installed TomoPy, HTTomolib and HTTomolibGPU versions and
 generates templates for registered methods before building the pages.
 The Linux CI environment is described by
-``docs/source/template-conda-requirements.yml``. It also installs the three
-libraries before generation. Check their installation requirements when
+``docs/source/template-conda-requirements.yml``. The shared CI setup installs
+ToMoBAR from ``master`` and HTTomolib/HTTomolibGPU from ``main`` before generation.
+The resolved companion commit IDs are recorded in the job logs. Check their installation requirements when
 preparing your own environment; template generation inspects signatures and
 does not run processing algorithms.
 
@@ -73,8 +74,11 @@ as errors. Generated pages replace earlier versions rather than appending
 duplicate dropdowns. Downloads include individual YAML files, combined module
 templates and a ZIP catalogue. Template source files are read only.
 
-CI saves the HTML and template artifacts for pull requests. A separate job
-publishes successful builds from ``main``.
+CI validates generated templates against the installed library APIs and saves
+the HTML and template artifacts for pull requests. Release builds use the same
+template-generation workflow. A separate job publishes successful documentation
+builds from ``main``. See ``ci/README.rst`` for the CPU, GPU and package-release
+checks.
 
 Windows troubleshooting
 -----------------------

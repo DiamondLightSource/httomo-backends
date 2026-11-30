@@ -1,0 +1,64 @@
+Continuous integration
+======================
+
+Hosted CPU checks
+-----------------
+
+``cpu_tests.yml`` builds and validates an sdist and wheel on Python 3.12 and 3.14.
+It installs the wheel without GPU dependencies, then runs the core database,
+TomoPy padding, generator and API-contract tests outside the checkout. The
+``tests_cpu`` suite checks packaged resources and release-validation failures.
+Tests that inspect real companion libraries are covered by the integration jobs.
+Tests marked ``backend_templates`` run after template generation in the hosted
+backend job; CPU checks use synthetic fixtures without processing dependencies.
+
+``code_quality.yml`` checks workflow syntax with actionlint, YAML/TOML syntax,
+Ruff and Black for CI/documentation/installed-package tooling, and Python syntax
+throughout the package and existing tests. Enable the same local hooks with::
+
+    python -m pip install pre-commit==4.5.1
+    pre-commit install
+
+Backend integration
+-------------------
+
+The shared ``setup-backends`` action provisions Python 3.12, NumPy 2.4, CuPy 14.2
+and CUDA 12.6. It installs ToMoBAR from ``master`` and HTTomolib/HTTomolibGPU from
+``main``; the resolved companion commit IDs are printed in each run. These
+checkouts provide the APIs used by the current backend wrappers.
+
+The reusable ``backend_templates.yml`` workflow generates only registered
+templates and runs ``validate_api`` before uploading them. Documentation and
+release builds consume this same validated artifact, including built-in HTTomo
+templates. API drift fails generation rather than silently publishing stale
+template defaults.
+
+Release validation
+------------------
+
+A ``v*`` tag runs template generation, builds both distributions, checks them
+with Twine, and verifies that code, database files, pipelines and every registered
+backend template are present. The distribution version must match the tag.
+Versions come from Git tags via setuptools-git-versioning, as in HTTomolibGPU.
+
+Only validated distributions reach the separate PyPI publishing job. The existing
+workflow filename and ``pypi`` environment are retained for Trusted Publishing;
+OIDC permission is confined to that job. This workflow does not publish when
+invoked by a pull request.
+
+Useful local checks
+-------------------
+
+In a CPU environment, build and validate the core package::
+
+    python -m pip install build twine -r tests_cpu/requirements.txt
+    python -m build
+    python -m twine check --strict dist/*
+    python ci/check_distributions.py dist
+
+After generating templates in a compatible backend environment, release checks
+can additionally require complete backend resources::
+
+    python ci/check_distributions.py dist --require-backend-templates
+
+See ``docs/source/development/documentation.rst`` for documentation builds.

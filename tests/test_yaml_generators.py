@@ -169,15 +169,22 @@ def test_pipeline_rejects_invalid_template(pipeline, content):
 
 
 def test_rotation_without_side_outputs_does_not_crash(tmp_path):
+    backend = tmp_path / "backend"
+    template = backend / "yaml_templates/tomopy/tomopy.recon.rotation/write_center.yaml"
+    template.parent.mkdir(parents=True)
+    template.write_text(
+        "- module_path: tomopy.recon.rotation\n  method: write_center\n  parameters: {}\n"
+    )
     directive = tmp_path / "directive.yaml"
     directive.write_text(
         "- module_path: tomopy.recon.rotation\n  method: write_center\n"
     )
     output = tmp_path / "pipeline.yaml"
-    yaml_pipelines_generator(directive, ROOT, output)
+    yaml_pipelines_generator(directive, backend, output)
     assert yaml.safe_load(output.read_text())[0]["method"] == "write_center"
 
 
+@pytest.mark.backend_templates
 def test_tomopy_algorithm_is_not_overwritten(tmp_path):
     directive = tmp_path / "directive.yaml"
     directive.write_text(
@@ -188,6 +195,7 @@ def test_tomopy_algorithm_is_not_overwritten(tmp_path):
     assert yaml.safe_load(output.read_text())[0]["parameters"]["algorithm"] == "sirt"
 
 
+@pytest.mark.backend_templates
 @pytest.mark.parametrize(
     "path", sorted((ROOT / "pipelines_full").glob("*.yaml")), ids=lambda path: path.name
 )
@@ -260,6 +268,7 @@ def test_representer_registration_does_not_change_other_yaml_instances(pipeline)
     )
 
 
+@pytest.mark.backend_templates
 def test_tomopy_phase_has_no_incorrect_paganin_unit_comments(tmp_path):
     directive = tmp_path / "directive.yaml"
     directive.write_text("- module_path: tomopy.prep.phase\n  method: retrieve_phase\n")
@@ -335,6 +344,7 @@ def test_template_script_runs_by_file_path_from_other_directory(tmp_path):
     assert template[0]["parameters"] == {"gain": 2}
 
 
+@pytest.mark.backend_templates
 def test_pipeline_script_runs_by_file_path_from_other_directory(tmp_path):
     directive = tmp_path / "directives.yaml"
     directive.write_text(

@@ -13,35 +13,7 @@ permissions:
 jobs:
   templates:
     name: Generate backend templates
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash -el {0}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: mamba-org/setup-micromamba@v2
-        with:
-          environment-file: docs/source/template-conda-requirements.yml
-          environment-name: httomo-backends-templates
-          post-cleanup: all
-          init-shell: bash
-      - name: Install libraries for signature inspection
-        run: python -m pip install --no-deps httomolib tomobar httomolibgpu
-      - name: Generate registered method templates
-        run: |
-          for backend in tomopy httomolib httomolibgpu; do
-            python -m httomo_backends.scripts.yaml_templates_generator --supported-only \
-              -i "httomo_backends/methods_database/packages/backends/$backend/${backend}_modules.yaml" \
-              -o "docs/build/yaml_templates/$backend"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: yaml_templates
-          path: docs/build/yaml_templates/
-          if-no-files-found: error
+    uses: ./.github/workflows/backend_templates.yml
 
   build:
     name: Build documentation
