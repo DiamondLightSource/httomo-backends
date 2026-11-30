@@ -30,7 +30,7 @@ Please note that the package from which the modules are extracted, must be insta
 
 .. code-block:: console
 
-   $ python -m remove_unsupported_templates -t /path/to/templates/ -l /path/to/library/file
+   $ python -m httomo_backends.scripts.yaml_unsupported_tomopy_remove -t /path/to/templates/ -l /path/to/library/file
 
 Keeping templates compatible
 ----------------------------

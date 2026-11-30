@@ -27,8 +27,8 @@ similarly:
 - for a given method, the simple information for that method is stored in the library file for
   the backend the method is in
 
-For example, :code:`httomolibgpu` has a method :code:`normalize`. The simple information for
-this :code:`normalize` method is stored in the libary file for :code:`httomolibgpu`.
+For example, ``httomolibgpu.prep.normalize.dark_flat_field_correction`` has its
+properties stored in the HTTomolibGPU library file.
 
 Backend library files
 ---------------------
@@ -39,11 +39,11 @@ Below is a list of library files for the currently supported backends.
 
     .. literalinclude:: ../../../httomo_backends/methods_database/packages/backends/tomopy/tomopy.yaml
 
-.. dropdown:: Httomolibgpu
+.. dropdown:: HTTomolibGPU
 
     .. literalinclude:: ../../../httomo_backends/methods_database/packages/backends/httomolibgpu/httomolibgpu.yaml
 
-.. dropdown:: Httomolib
+.. dropdown:: HTTomolib
 
     .. literalinclude:: ../../../httomo_backends/methods_database/packages/backends/httomolib/httomolib.yaml
 

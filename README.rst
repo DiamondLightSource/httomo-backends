@@ -34,3 +34,12 @@ Conda environment
    $ conda activate httomo-backends
    $ conda install -c conda-forge cupy==14.2.*
    $ pip install httomo-backends
+
+Documentation
+=============
+
+Browse the `documentation <https://diamondlightsource.github.io/httomo-backends/>`_
+for YAML templates, method execution requirements and pipeline-generation tools.
+To build locally, follow ``docs/source/development/documentation.rst``. The
+documentation can render an existing YAML catalogue without processing libraries
+or a GPU; refreshing templates uses the libraries installed in your environment.

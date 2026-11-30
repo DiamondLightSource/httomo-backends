@@ -1,0 +1,22 @@
+# Optional Linux environment for refreshing templates from backend signatures.
+# Rendering an existing catalogue uses doc-conda-requirements.yml instead.
+name: httomo-backends-templates
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - numpy
+  - tomopy=1.15.3
+  - cupy=14.2.*
+  - astra-toolbox>=2.5
+  - scipy
+  - pillow
+  - scikit-image
+  - aiofiles
+  - pywavelets
+  - pyyaml>=6,<7
+  - ruamel.yaml
+  - nvtx
+  - imageio
+  - h5py

@@ -1,41 +1,23 @@
 .. _reference_templates:
 
-======================
-Methods YAML Templates
-======================
+Method YAML templates
+=====================
 
-This section contains YAML templates for `backends <https://diamondlightsource.github.io/httomo/backends/list.html>`_. These are ready-to-use templates can be either copy-pasted or
-directly accessed by installing the `httomo-backends` package.
+Browse method templates for the processing libraries used by HTTomo. Each module
+provides YAML downloads, syntax-highlighted settings and links to the library's
+API documentation. Replace ``REQUIRED`` values and adjust parameters for your data.
 
-.. note:: When you click on a module you can find a link to the API of that module. This is where the description of the method and its arguments can be found.
-
+.. note:: Templates reflect the library versions used to generate this catalogue.
+   Use :doc:`../utilities/yaml_generator` to generate templates for your installed
+   versions and check API compatibility.
 
 .. _reference_templates_tomopy:
-
-TomoPy Modules
----------------
-
-.. toctree::
-   :glob:
-
-   ../api/tomopy*
-
 .. _reference_templates_httomolibgpu:
-
-HTTomolibgpu Modules
---------------------
-
-.. toctree::
-   :glob:
-
-   ../api/httomolibgpu*
-
 .. _reference_templates_httomolib:
 
-HTTomolib Modules
-------------------
+.. include:: ../api/catalogue.inc
 
 .. toctree::
-   :glob:
+   :maxdepth: 1
 
-   ../api/httomolib.*
+   ../api/template_downloads

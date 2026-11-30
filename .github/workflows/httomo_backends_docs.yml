@@ -1,71 +1,106 @@
-name: HTTomo-backends docs
+name: HTTomo Backends docs
 
 on:
   workflow_dispatch:
   pull_request:
-    branches:
-      - main
+    branches: [main]
   push:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  build-docs-publish:
+  templates:
+    name: Generate backend templates
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash -el {0}
     steps:
-        - name: Checkout repository code
-          uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: docs/source/template-conda-requirements.yml
+          environment-name: httomo-backends-templates
+          post-cleanup: all
+          init-shell: bash
+      - name: Install libraries for signature inspection
+        run: python -m pip install --no-deps httomolib tomobar httomolibgpu
+      - name: Generate registered method templates
+        run: |
+          for backend in tomopy httomolib httomolibgpu; do
+            python -m httomo_backends.scripts.yaml_templates_generator --supported-only \
+              -i "httomo_backends/methods_database/packages/backends/$backend/${backend}_modules.yaml" \
+              -o "docs/build/yaml_templates/$backend"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaml_templates
+          path: docs/build/yaml_templates/
+          if-no-files-found: error
 
-        - name: Setup Python 3.12
-          uses: actions/setup-python@v5
-          with:
-            python-version: '3.12'
+  build:
+    name: Build documentation
+    needs: templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: docs/source/doc-conda-requirements.yml
+          environment-name: httomo-backends-docs
+          post-cleanup: all
+          init-shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          name: yaml_templates
+          path: docs/build/yaml_templates/
+      - name: Check documentation generation
+        run: python -m unittest discover -s docs/tests -v
+      - name: Build documentation
+        run: bash docs/sphinx-build.sh --templates-dir docs/build/yaml_templates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documentation
+          path: docs/build/
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaml_templates-artifact
+          path: docs/build/yaml_templates.zip
+          if-no-files-found: error
 
-        - name: httomo-backends-docs
-          uses: mamba-org/setup-micromamba@v2
-          with:
-            environment-name: httomo-backends-docs
-            environment-file: ./docs/source/doc-conda-requirements.yml
-            post-cleanup: 'all'
-            init-shell: bash
-
-        - name: Build api docs
-          run: sphinx-apidoc -feT -t=./docs/source/_templates -o ./docs/source/api ./httomo_backends
-
-        - name: Install backends from PyPI
-          run: |            
-            python -m pip install httomolib
-            python -m pip install tomobar --no-deps
-            python -m pip install httomolibgpu --no-deps
-
-        - name: Generate yaml templates
-          run: |
-            python ./httomo_backends/scripts/yaml_templates_generator.py -i ./httomo_backends/methods_database/packages/backends/tomopy/tomopy_modules.yaml -o ./docs/build/yaml_templates/tomopy
-            python ./httomo_backends/scripts/yaml_unsupported_tomopy_remove.py -t ./docs/build/yaml_templates/tomopy -l ./httomo_backends/methods_database/packages/backends/tomopy/tomopy.yaml
-            python ./httomo_backends/scripts/yaml_templates_generator.py -i ./httomo_backends/methods_database/packages/backends/httomolib/httomolib_modules.yaml -o ./docs/build/yaml_templates/httomolib
-            python ./httomo_backends/scripts/yaml_templates_generator.py -i ./httomo_backends/methods_database/packages/backends/httomolibgpu/httomolibgpu_modules.yaml -o ./docs/build/yaml_templates/httomolibgpu
-
-        - name: Create ZIP archive for all templates
-          run: |
-            zip -r yaml_templates_artifact.zip ./docs/build/yaml_templates/
-
-        - name: Generate yml docs
-          run: python ./docs/source/yaml_doc_generator.py
-
-        - name: Build html
-          run: sphinx-build -a -E -b html ./docs/source/ ./docs/build/
-
-        - name: Publish docs
-          if: github.ref_type == 'tag' || github.ref_name == 'main'
-          run: ghp-import -n -p -f ./docs/build
-          env:
-            GITHUB_TOKEN: ${{ github.token }}
-
-        - name: Upload artifact
-          uses: actions/upload-artifact@v4
-          with:
-            name: yaml_templates-artifact
-            path: yaml_templates_artifact.zip
+  publish:
+    name: Publish documentation
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: documentation-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ghp-import==2.1.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: documentation
+          path: docs/build/
+      - run: ghp-import -n -p -f ./docs/build
