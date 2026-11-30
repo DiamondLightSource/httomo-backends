@@ -19,6 +19,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-backends
+      - name: Validate method database
+        run: python -m httomo_backends.scripts.validate_database
       - name: Generate registered templates
         run: |
           for backend in tomopy httomolib httomolibgpu; do

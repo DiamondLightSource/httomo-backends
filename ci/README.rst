@@ -5,7 +5,19 @@ Hosted CPU checks
 -----------------
 
 ``cpu_tests.yml`` builds and validates an sdist and wheel on Python 3.12 and 3.14.
-It installs the wheel without GPU dependencies, then runs the core database,
+Before building, it runs ``python -m httomo_backends.scripts.validate_database``.
+This checks all backend and built-in HTTomo metadata, including required fields,
+exact boolean types, allowed values, memory configuration structure, duplicate
+YAML keys and agreement with module lists. Structural errors fail CI.
+
+Padding and output-dimension support is inspected from Python source without
+importing processing libraries. Missing functions currently produce visible,
+nonblocking warnings while the remaining support is implemented. Locally, add
+``--strict-support`` to fail on these warnings too. The validator accepts existing
+legacy memory formats, including string ``None``, lists of field mappings and
+the ``iterative`` strategy; it does not change estimator formulas.
+
+The CPU job installs the wheel without GPU dependencies, then runs the core database,
 TomoPy padding, generator and API-contract tests outside the checkout. The
 ``tests_cpu`` suite checks packaged resources and release-validation failures.
 Tests that inspect real companion libraries are covered by the integration jobs.
@@ -27,7 +39,9 @@ and CUDA 12.6. It installs ToMoBAR from ``master`` and HTTomolib/HTTomolibGPU fr
 ``main``; the resolved companion commit IDs are printed in each run. These
 checkouts provide the APIs used by the current backend wrappers.
 
-The reusable ``backend_templates.yml`` workflow generates only registered
+The reusable ``backend_templates.yml`` workflow also validates the database
+before generation, so documentation and tag-triggered release jobs receive the
+same metadata checks. It generates only registered
 templates and runs ``validate_api`` before uploading them. Documentation and
 release builds consume this same validated artifact, including built-in HTTomo
 templates. API drift fails generation rather than silently publishing stale
@@ -52,6 +66,7 @@ Useful local checks
 In a CPU environment, build and validate the core package::
 
     python -m pip install build twine -r tests_cpu/requirements.txt
+    python -m httomo_backends.scripts.validate_database
     python -m build
     python -m twine check --strict dist/*
     python ci/check_distributions.py dist

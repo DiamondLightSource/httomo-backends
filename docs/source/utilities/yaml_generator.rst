@@ -98,6 +98,17 @@ validation.
 Building a pipeline from directives
 -----------------------------------
 
+Validate the method database independently of the processing libraries with::
+
+    python -m httomo_backends.scripts.validate_database
+
+This CPU-only check validates required fields, types, allowed values, memory
+configuration structure, duplicate YAML keys and module lists. Metadata errors
+fail CI before packaging and template generation. Missing padding or
+output-dimension supporting functions are reported as warnings; add
+``--strict-support`` to make those warnings fail the command as well. Supporting
+functions are inspected without importing or executing their modules.
+
 Expand a directive file into a pipeline with an explicit output file::
 
     python -m httomo_backends.scripts.yaml_pipelines_generator \
