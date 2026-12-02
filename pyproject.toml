@@ -45,7 +45,7 @@ classifiers = [
 
 requires-python = ">=3.12"
 dependencies = [
-    "numpy==2.4.*",
+    "numpy>=2.4,<3",
     "PyYAML>=6,<7",
     "ruamel.yaml",
 ]

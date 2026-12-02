@@ -5,7 +5,7 @@ Core installation
 -----------------
 
 The core provides the method database, YAML tools and estimators that need only
-NumPy. It requires NumPy, PyYAML and ruamel.yaml, without processing libraries
+NumPy. It requires NumPy >=2.4,<3, PyYAML and ruamel.yaml, without processing libraries
 or CUDA::
 
     python -m pip install httomo-backends
