@@ -6,6 +6,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import ruamel.yaml
 import yaml
@@ -371,3 +372,42 @@ def test_pipeline_script_runs_by_file_path_from_other_directory(tmp_path):
     assert (
         yaml.safe_load(output.read_text())[0]["module_path"] == "httomolib.misc.rescale"
     )
+
+
+def test_paganin_estimation_dtype_is_not_exported(tmp_path, monkeypatch):
+    def paganin_filter(
+        data, pixel_size=1.28, calc_peak_gpu_mem=False, *, dtype=np.float32
+    ):
+        raise AssertionError("template generation must not run filtering")
+
+    module = SimpleNamespace(__all__=["paganin_filter"], paganin_filter=paganin_filter)
+    monkeypatch.setattr(templates.importlib, "import_module", lambda name: module)
+    modules = tmp_path / "modules.yaml"
+    modules.write_text("- httomolibgpu.prep.phase\n")
+    output = tmp_path / "templates"
+    assert templates.yaml_generator(modules, output) == 0
+    generated = yaml.safe_load(
+        (output / "httomolibgpu.prep.phase/paganin_filter.yaml").read_text()
+    )
+    assert generated == [
+        {
+            "module_path": "httomolibgpu.prep.phase",
+            "method": "paganin_filter",
+            "parameters": {"pixel_size": 1.28},
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "module,name",
+    [
+        ("example.prep.phase", "paganin_filter"),
+        ("httomolibgpu.prep.phase", "other_filter"),
+    ],
+)
+def test_other_methods_retain_dtype_parameters(module, name):
+    def process(data, dtype="float32"):
+        pass
+
+    template = templates.build_method_template(module, name, process)
+    assert template["parameters"] == {"dtype": "float32"}

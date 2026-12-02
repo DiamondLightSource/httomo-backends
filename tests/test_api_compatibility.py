@@ -3,6 +3,7 @@
 import importlib
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import yaml
 
@@ -18,6 +19,37 @@ from httomo_backends.scripts.yaml_templates_generator import (
 def test_installed_library_api(package):
     pytest.importorskip(package)
     assert validate_api.validate_package(package) == []
+
+
+def test_paganin_api_validation_handles_estimation_dtype(tmp_path, monkeypatch):
+    def paganin_filter(data, pixel_size=1.28, *, dtype=np.float32):
+        raise AssertionError("API validation must not run filtering")
+
+    module = "httomolibgpu.prep.phase"
+    monkeypatch.setattr(
+        validate_api,
+        "_public_api",
+        lambda package: {module: {"paganin_filter": paganin_filter}},
+    )
+    base = tmp_path / "methods_database/packages/backends/httomolibgpu"
+    base.mkdir(parents=True)
+    (base / "httomolibgpu.yaml").write_text("prep:\n  phase:\n    paganin_filter: {}\n")
+    (base / "httomolibgpu_modules.yaml").write_text(f"- {module}\n")
+    template = tmp_path / "yaml_templates/httomolibgpu" / module / "paganin_filter.yaml"
+    template.parent.mkdir(parents=True)
+    template.write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "method": "paganin_filter",
+                    "module_path": module,
+                    "parameters": {"pixel_size": 1.28},
+                }
+            ]
+        )
+    )
+    monkeypatch.setattr(validate_api, "DEFERRED_METHODS", {})
+    assert validate_api.validate_package("httomolibgpu", tmp_path) == []
 
 
 def test_cpu_normalization_registration():

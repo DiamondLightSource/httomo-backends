@@ -164,20 +164,6 @@ misc:
       save_result_default: False
       padding: False
   morph:
-    downsample:
-      pattern: all
-      output_dims_change: True
-      implementation: cpu
-      memory_gpu: None
-      save_result_default: False
-      padding: False
-    pad:
-      pattern: all
-      output_dims_change: True
-      implementation: cpu
-      memory_gpu: None
-      save_result_default: False
-      padding: False
     sino_360_to_180:
       pattern: sinogram
       output_dims_change: False
@@ -185,20 +171,7 @@ misc:
       memory_gpu: None
       save_result_default: False
       padding: False
-    trim_sinogram:
-      pattern: sinogram
-      output_dims_change: True
-      implementation: cpu
-      memory_gpu: None
-      save_result_default: False
-      padding: False
-    upsample:
-      pattern: all
-      output_dims_change: True
-      implementation: cpu
-      memory_gpu: None
-      save_result_default: False
-      padding: False
+
 prep:
   alignment:
     add_jitter:
@@ -442,13 +415,6 @@ recon:
     ufo_dfi:
       pattern: sinogram
       output_dims_change: False
-      implementation: cpu
-      memory_gpu: None
-      save_result_default: False
-      padding: False
-    lprec:
-      pattern: sinogram
-      output_dims_change: True
       implementation: cpu
       memory_gpu: None
       save_result_default: False

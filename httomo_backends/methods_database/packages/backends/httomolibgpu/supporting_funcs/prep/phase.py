@@ -35,4 +35,6 @@ def _calc_memory_bytes_for_slices_paganin_filter(
     dtype: np.dtype,
     **kwargs,
 ) -> int:
-    return paganin_filter(dims_shape, calc_peak_gpu_mem=True, **kwargs)
+    return paganin_filter(
+        dims_shape, calc_peak_gpu_mem=True, dtype=np.dtype(dtype), **kwargs
+    )

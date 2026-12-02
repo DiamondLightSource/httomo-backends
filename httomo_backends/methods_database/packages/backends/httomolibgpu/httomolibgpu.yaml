@@ -7,8 +7,8 @@ misc:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.0
-        method: direct
+        multiplier: None
+        method: module
   corr:
     median_filter:
       pattern: all
@@ -17,8 +17,8 @@ misc:
       save_result_default: False
       padding: True
       memory_gpu:
-        multiplier: 2.5
-        method: direct
+        multiplier: None
+        method: module
     remove_outlier:
       pattern: all
       output_dims_change: False
@@ -26,8 +26,8 @@ misc:
       save_result_default: False
       padding: True
       memory_gpu:
-        multiplier: 2.5
-        method: direct
+        multiplier: None
+        method: module
   blend:
     seam_blend_stitched_data:
       pattern: projection
@@ -36,8 +36,8 @@ misc:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 2.5
-        method: direct
+        multiplier: None
+        method: module
   denoise:
     non_local_means:
       pattern: all
@@ -128,8 +128,8 @@ misc:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 2.1
-        method: direct
+        multiplier: None
+        method: module
   rescale:
     rescale_to_int:
       pattern: all
@@ -158,8 +158,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 3.0
-        method: direct      
+        multiplier: None
+        method: module
   phase:
     paganin_filter:
       pattern: projection
@@ -178,8 +178,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.2
-        method: direct
+        multiplier: None
+        method: module
   stripe:
     remove_stripe_based_sorting:
       pattern: sinogram
@@ -188,8 +188,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.17
-        method: direct
+        multiplier: None
+        method: module
     remove_stripe_fw:
       pattern: sinogram
       output_dims_change: False
@@ -308,7 +308,7 @@ recon:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 0
+        multiplier: 2.0
         method: direct
     find_center_360:
       pattern: projection
@@ -326,7 +326,7 @@ recon:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 0
+        multiplier: 2.0
         method: direct
     find_center_metric_recon:
       pattern: projection

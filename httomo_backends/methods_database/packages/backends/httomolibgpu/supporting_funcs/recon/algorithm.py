@@ -23,7 +23,10 @@
 import math
 from typing import Tuple
 import numpy as np
-from httomo_backends.cufft import CufftType, cufft_estimate_1d, cufft_estimate_2d
+from httomo_backends.cufft import CufftType, cufft_estimate_1d
+from httomo_backends.methods_database.packages.backends.httomolibgpu.supporting_funcs.misc import (
+    denoise,
+)
 from httomolibgpu.recon.algorithm import LPRec3d_tomobar
 from tomobar.reconstruction.memory import DeviceMemStack
 from tomobar._filters.ramlak import ramlak_fft_length
@@ -31,7 +34,6 @@ from tomobar._filters.ramlak import ramlak_fft_length
 __all__ = [
     "_calc_memory_bytes_FBP3d_tomobar",
     "_calc_memory_bytes_for_slices_LPRec3d_tomobar",
-    "_calc_memory_bytes_LPRec3d_tomobar",
     "_calc_memory_bytes_SIRT3d_tomobar",
     "_calc_memory_bytes_CGLS3d_tomobar",
     "_calc_memory_bytes_FISTA3d_tomobar",
@@ -170,7 +172,7 @@ def _calc_memory_bytes_FBP3d_tomobar(
     output_layout = 2 * volume
 
     mask_workspace = 0
-    if kwargs.get("recon_mask_radius", 0.95) is not None:
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
         # sqrt holds an int64 distance plane and a float64 result together.
         # Reserve coordinate vectors/temporaries too; masking itself is in-place.
         mask_workspace = (
@@ -205,282 +207,17 @@ def _calc_memory_bytes_for_slices_LPRec3d_tomobar(
         return LPRec3d_tomobar(dims_shape, **kwargs)
 
 
-def _calc_memory_bytes_LPRec3d_tomobar(
-    non_slice_dims_shape: Tuple[int, int],
-    dtype: np.dtype,
-    **kwargs,
-) -> Tuple[int, int]:
-    # Based on: https://github.com/dkazanc/ToMoBAR/pull/112/commits/4704ecdc6ded3dd5ec0583c2008aa104f30a8a39
-
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
-    if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
-    elif detector_pad is False:
-        detector_pad = 0
-
-    min_mem_usage_filter = False
-    if "min_mem_usage_filter" in kwargs:
-        min_mem_usage_filter = kwargs["min_mem_usage_filter"]
-    min_mem_usage_ifft2 = False
-    if "min_mem_usage_ifft2" in kwargs:
-        min_mem_usage_ifft2 = kwargs["min_mem_usage_ifft2"]
-    power_of_2_cropping = False
-    if "power_of_2_cropping" in kwargs:
-        power_of_2_cropping = kwargs["power_of_2_cropping"]
-
-    angles_tot = non_slice_dims_shape[0]
-    DetectorsLengthH_prepad = non_slice_dims_shape[1]
-    DetectorsLengthH = non_slice_dims_shape[1] + 2 * detector_pad
-    SLICES = 200  # dummy multiplier+divisor to pass large batch size threshold
-    _CENTER_SIZE_MIN = 192  # must be divisible by 8
-
-    n = DetectorsLengthH
-    if power_of_2_cropping:
-        n_pow2 = 2 ** math.ceil(math.log2(n))
-        if 0.9 < n / n_pow2:
-            n = n_pow2
-
-    odd_horiz = False
-    if (n % 2) != 0:
-        n = n + 1  # dealing with the odd horizontal detector size
-        odd_horiz = True
-
-    eps = 1e-4  # accuracy of usfft
-    mu = -np.log(eps) / (2 * n * n)
-    m = int(
-        np.ceil(
-            2 * n * 1 / np.pi * np.sqrt(-mu * np.log(eps) + (mu * n) * (mu * n) / 4)
-        )
-    )
-
-    center_size = 32768
-    center_size = min(center_size, n * 2)
-
-    chunk_count = 4
-    projection_chunk_count = 4
-    oversampling_level = 4  # at least 3 or larger required
-    power_of_2_oversampling = True
-
-    if power_of_2_oversampling:
-        ne = 2 ** math.ceil(math.log2(DetectorsLengthH_prepad * 3))
-        if n > ne:
-            ne = 2 ** math.ceil(math.log2(n))
-    else:
-        ne = int(oversampling_level * DetectorsLengthH_prepad)
-        ne = max(ne, n)
-
-    padding_m = ne // 2 - n // 2
-
-    if "angles" in kwargs:
-        angles = kwargs["angles"]
-        sorted_theta_cpu = np.sort(angles)
-        theta_full_range = abs(sorted_theta_cpu[angles_tot - 1] - sorted_theta_cpu[0])
-        angle_range_pi_count = 1 + int(np.ceil(theta_full_range / math.pi))
-        angle_range_pi_count += 1  # account for difference from actual algorithm
-    else:
-        angle_range_pi_count = 1 + int(
-            np.ceil(2)
-        )  # assume a 2 * PI projection angle range
-
-    output_dims = __calc_output_dim_recon(non_slice_dims_shape, **kwargs)
-    if odd_horiz:
-        output_dims = tuple(x + 1 for x in output_dims)
-
-    in_slice_size = (angles_tot * DetectorsLengthH) * dtype.itemsize
-    padded_in_slice_size = angles_tot * n * np.float32().itemsize
-
-    theta_size = angles_tot * np.float32().itemsize
-    filter_size = (n // 2 + 1) * np.float32().itemsize
-    rfftfreq_size = filter_size
-    scaled_filter_size = filter_size
-
-    tmp_p_input_slice = angles_tot * n * np.float32().itemsize
-
-    padded_tmp_p_input_slice = angles_tot * (n + padding_m * 2) * np.float32().itemsize
-    rfft_plan_slice_size = (
-        cufft_estimate_1d(
-            nx=n + padding_m * 2,
-            fft_type=CufftType.CUFFT_R2C,
-            batch=angles_tot * SLICES,
-        )
-        / SLICES
-    )
-    rfft_result_size = angles_tot * (n + padding_m * 2) * np.complex64().itemsize
-    filtered_rfft_result_size = rfft_result_size
-    irfft_plan_slice_size = (
-        cufft_estimate_1d(
-            nx=(n + padding_m * 2),
-            fft_type=CufftType.CUFFT_C2R,
-            batch=angles_tot * SLICES,
-        )
-        / SLICES
-    )
-    irfft_scratch_memory_size = filtered_rfft_result_size * 2
-    irfft_result_size = angles_tot * (n + padding_m * 2) * np.float32().itemsize
-
-    datac_size = angles_tot * n * np.complex64().itemsize / 2
-    fde_size = 2 * n * 2 * n * np.complex64().itemsize / 2
-    fft_plan_slice_size = (
-        cufft_estimate_1d(nx=n, fft_type=CufftType.CUFFT_C2C, batch=angles_tot * SLICES)
-        / SLICES
-    )
-    fft_result_size = datac_size
-
-    sorted_theta_indices_size = angles_tot * np.int64().itemsize
-    sorted_theta_size = angles_tot * np.float32().itemsize
-    angle_range_size = (
-        center_size * center_size * (1 + angle_range_pi_count * 2) * np.int16().itemsize
-    )
-
-    recon_output_size = (
-        DetectorsLengthH_prepad * DetectorsLengthH_prepad * np.float32().itemsize
-    )
-    ifft2_plan_slice_size = (
-        cufft_estimate_2d(nx=2 * n, ny=2 * n, fft_type=CufftType.CUFFT_C2C) / 2
-    )
-    circular_mask_size = np.prod(output_dims) / 2 * np.int64().itemsize * 4
-    after_recon_swapaxis_slice = recon_output_size
-
-    tot_memory_bytes = 0
-    current_tot_memory_bytes = 0
-
-    fixed_amount = 0
-    current_fixed_amount = 0
-
-    def add_to_memory_counters(amount, per_slice: bool):
-        nonlocal tot_memory_bytes
-        nonlocal current_tot_memory_bytes
-        nonlocal fixed_amount
-        nonlocal current_fixed_amount
-
-        if per_slice:
-            current_tot_memory_bytes += amount
-            tot_memory_bytes = max(tot_memory_bytes, current_tot_memory_bytes)
-        else:
-            current_fixed_amount += amount
-            fixed_amount = max(fixed_amount, current_fixed_amount)
-
-    add_to_memory_counters(in_slice_size, True)
-    add_to_memory_counters(padded_in_slice_size, True)
-
-    add_to_memory_counters(theta_size, False)
-    if center_size >= _CENTER_SIZE_MIN:
-        add_to_memory_counters(sorted_theta_indices_size, False)
-        add_to_memory_counters(sorted_theta_size, False)
-        add_to_memory_counters(angle_range_size, False)
-    add_to_memory_counters(filter_size, False)
-    add_to_memory_counters(rfftfreq_size, False)
-    add_to_memory_counters(scaled_filter_size, False)
-
-    add_to_memory_counters(tmp_p_input_slice, True)
-    if min_mem_usage_filter:
-        add_to_memory_counters(rfft_plan_slice_size / 4 / projection_chunk_count, False)
-        add_to_memory_counters(
-            irfft_plan_slice_size / 4 / projection_chunk_count, False
-        )
-        add_to_memory_counters(padded_tmp_p_input_slice / projection_chunk_count, False)
-
-        add_to_memory_counters(rfft_result_size / projection_chunk_count, False)
-        add_to_memory_counters(
-            filtered_rfft_result_size / projection_chunk_count, False
-        )
-        add_to_memory_counters(-rfft_result_size / projection_chunk_count, False)
-        add_to_memory_counters(
-            -padded_tmp_p_input_slice / projection_chunk_count, False
-        )
-
-        add_to_memory_counters(
-            irfft_scratch_memory_size / projection_chunk_count, False
-        )
-        add_to_memory_counters(
-            -irfft_scratch_memory_size / projection_chunk_count, False
-        )
-        add_to_memory_counters(irfft_result_size / projection_chunk_count, False)
-        add_to_memory_counters(
-            -filtered_rfft_result_size / projection_chunk_count, False
-        )
-
-        add_to_memory_counters(-irfft_result_size / projection_chunk_count, False)
-    else:
-        add_to_memory_counters(
-            rfft_plan_slice_size / chunk_count / projection_chunk_count * 2, True
-        )
-        add_to_memory_counters(
-            irfft_plan_slice_size / chunk_count / projection_chunk_count * 2, True
-        )
-        # add_to_memory_counters(irfft_scratch_memory_size / chunk_count / projection_chunk_count, True)
-        for _ in range(0, chunk_count):
-            add_to_memory_counters(
-                padded_tmp_p_input_slice / chunk_count / projection_chunk_count, True
-            )
-
-            add_to_memory_counters(
-                rfft_result_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                filtered_rfft_result_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                -rfft_result_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                -padded_tmp_p_input_slice / chunk_count / projection_chunk_count, True
-            )
-
-            add_to_memory_counters(
-                irfft_scratch_memory_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                -irfft_scratch_memory_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                irfft_result_size / chunk_count / projection_chunk_count, True
-            )
-            add_to_memory_counters(
-                -filtered_rfft_result_size / chunk_count / projection_chunk_count, True
-            )
-
-            add_to_memory_counters(
-                -irfft_result_size / chunk_count / projection_chunk_count, True
-            )
-
-    add_to_memory_counters(-padded_in_slice_size, True)
-    add_to_memory_counters(-filter_size, False)
-    add_to_memory_counters(-rfftfreq_size, False)
-    add_to_memory_counters(-scaled_filter_size, False)
-
-    add_to_memory_counters(datac_size, True)
-    add_to_memory_counters(fde_size, True)
-    add_to_memory_counters(-tmp_p_input_slice, True)
-    add_to_memory_counters(fft_plan_slice_size, True)
-    add_to_memory_counters(fft_result_size, True)
-    add_to_memory_counters(-datac_size, True)
-
-    add_to_memory_counters(-fft_result_size, True)
-
-    if min_mem_usage_ifft2:
-        add_to_memory_counters(ifft2_plan_slice_size, False)
-        add_to_memory_counters(fde_size * 2, False)
-        add_to_memory_counters(-fde_size * 2, False)
-    else:
-        add_to_memory_counters(ifft2_plan_slice_size / chunk_count * 2, True)
-        for _ in range(0, chunk_count):
-            add_to_memory_counters(fde_size / chunk_count, True)
-            add_to_memory_counters(-fde_size / chunk_count, True)
-
-    add_to_memory_counters(recon_output_size, True)
-    add_to_memory_counters(-fde_size, True)
-    add_to_memory_counters(circular_mask_size, False)
-    add_to_memory_counters(after_recon_swapaxis_slice, True)
-
-    if min_mem_usage_filter and min_mem_usage_ifft2:
-        return (tot_memory_bytes * 1.15, fixed_amount)
-    elif min_mem_usage_filter and not min_mem_usage_ifft2:
-        return (tot_memory_bytes + 60 * 1024 * 1024, fixed_amount)
-    else:
-        return (tot_memory_bytes * 1.1, fixed_amount)
+def _iterative_working_dims(non_slice_dims_shape, **kwargs):
+    """Match the wrappers' padded working grid, independently of output crop."""
+    width = int(non_slice_dims_shape[1])
+    output = __calc_output_dim_recon(non_slice_dims_shape, **kwargs)
+    padding = kwargs.get("detector_pad", False)
+    if padding is True:
+        padding = __estimate_detectorHoriz_padding(width)
+    elif padding is False:
+        padding = 0
+    working = max(output[0], width + 2 * padding) if padding else output[0]
+    return (working, working)
 
 
 def _calc_memory_bytes_SIRT3d_tomobar(
@@ -488,49 +225,66 @@ def _calc_memory_bytes_SIRT3d_tomobar(
     dtype: np.dtype,
     **kwargs,
 ) -> Tuple[int, int]:
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
+    """Bound live SIRT buffers as per-slice bytes plus fixed mask overhead.
+
+    Only the caller's input uses its storage dtype. Solver data, normalisation,
+    image and reusable scratch are float32. Padding enlarges the working grid;
+    recon_size controls the central output crop. Reserve packing
+    because input strides are unavailable to this estimator.
+
+    ASTRA's internal allocations are outside CuPy hooks. Retain a conservative
+    one-projection/one-volume workspace allowance during projector calls; this
+    is a heuristic, not a profiled upper bound on ASTRA internals. CUDA context,
+    compilation and unused memory-pool blocks are outside this model.
+    """
+    angles, width = (int(size) for size in non_slice_dims_shape)
+    detector_pad = kwargs.get("detector_pad", False)
     if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
+        detector_pad = __estimate_detectorHoriz_padding(width)
     elif detector_pad is False:
         detector_pad = 0
-
-    anglesnum = non_slice_dims_shape[0]
-    DetectorsLengthH_padded = non_slice_dims_shape[1] + 2 * detector_pad
-    # calculate the output shape
-    output_dims = _calc_output_dim_SIRT3d_tomobar(non_slice_dims_shape, **kwargs)
-    recon_data_size_original = (
-        np.prod(output_dims) * dtype.itemsize
-    )  # x_rec user-defined size
-
-    in_data_size = (anglesnum * DetectorsLengthH_padded) * dtype.itemsize
-
-    output_dims_larger_grid = (DetectorsLengthH_padded, DetectorsLengthH_padded)
-
-    out_data_size = np.prod(output_dims_larger_grid) * dtype.itemsize
-
-    R = in_data_size
-    C = out_data_size
-
-    Res = in_data_size
-    Res_times_R = Res
-    C_times_res = out_data_size
-
-    astra_projection = in_data_size + out_data_size
-
-    tot_memory_bytes = int(
-        recon_data_size_original
-        + in_data_size
-        + out_data_size
-        + R
-        + C
-        + Res
-        + Res_times_R
-        + C_times_res
-        + astra_projection
+    float_bytes = np.dtype(np.float32).itemsize
+    input_bytes = angles * width * np.dtype(dtype).itemsize
+    packed_input = angles * width * float_bytes
+    projection = angles * (width + 2 * detector_pad) * float_bytes
+    output_dims = _iterative_working_dims(non_slice_dims_shape, **kwargs)
+    returned_volume = (
+        math.prod(__calc_output_dim_recon(non_slice_dims_shape, **kwargs)) * 4
     )
-    return (tot_memory_bytes, 0)
+    output_pixels = math.prod(int(size) for size in output_dims)
+    volume = output_pixels * float_bytes
+
+    # Own the prepared projections. Conversion, padding and final layout packing
+    # can coexist before preparation releases its intermediate allocations.
+    preparation = packed_input + 2 * projection if detector_pad else packed_input
+    astra_workspace = projection + volume
+    # R = 1 / A(ones_like(image)); C = 1 / AT(ones_like(projections)).
+    # Projection/volume outputs also coexist with reciprocal results in setup.
+    setup = max(
+        2 * projection + 2 * volume + astra_workspace,
+        3 * projection + volume,
+        3 * projection + 2 * volume + astra_workspace,
+        2 * projection + 3 * volume,
+    )
+    # Owned projections, image, R, C and one reusable projection/volume scratch
+    # survive every iteration. Updates operate in place; iteration count does
+    # not multiply storage. Masking retains the state until _solve returns.
+    solver_buffers = 3 * projection + 3 * volume
+    iteration = solver_buffers + astra_workspace
+    masking = solver_buffers + returned_volume
+    # The solver state has been released before the wrapper packs its output.
+    output_layout = 2 * returned_volume
+    per_slice = input_bytes + max(preparation, setup, iteration, masking, output_layout)
+    mask_workspace = 0
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
+        # The int64 squared-distance plane and float64 square-root result
+        # coexist, along with coordinate vectors. This plane is shared by rows.
+        mask_workspace = (
+            2 * output_pixels + 3 * sum(int(size) for size in output_dims)
+        ) * np.dtype(np.int64).itemsize
+    # Combining separate stage maxima gives a conservative linear bound. Allow
+    # for CuPy's 512-byte allocation rounding and small scalar temporaries.
+    return int(per_slice), int(mask_workspace + 32 * 512)
 
 
 def _calc_memory_bytes_CGLS3d_tomobar(
@@ -538,51 +292,91 @@ def _calc_memory_bytes_CGLS3d_tomobar(
     dtype: np.dtype,
     **kwargs,
 ) -> Tuple[int, int]:
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
+    """Bound current CGLS storage as per-slice bytes plus fixed overhead.
+
+    Only the original input uses its storage dtype. Owned projections, residual,
+    image, search direction, scratch and norm temporaries use float32. Volume
+    storage follows the padded working grid; recon_size controls the output crop.
+
+    Projector stages reserve one extra projection and volume for ASTRA internals.
+    This is a conservative heuristic, not a profiled bound; CuPy allocation hooks
+    cannot observe those allocations. CUDA context, compilation and unused pool
+    blocks are outside this model.
+    """
+    angles, width = (int(size) for size in non_slice_dims_shape)
+    detector_pad = kwargs.get("detector_pad", False)
     if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
+        detector_pad = __estimate_detectorHoriz_padding(width)
     elif detector_pad is False:
         detector_pad = 0
-
-    anglesnum = non_slice_dims_shape[0]
-    DetectorsLengthH_padded = non_slice_dims_shape[1] + 2 * detector_pad
-    # calculate the output shape
-    output_dims = _calc_output_dim_CGLS3d_tomobar(non_slice_dims_shape, **kwargs)
-    recon_data_size_original = (
-        np.prod(output_dims) * dtype.itemsize
-    )  # x_rec user-defined size
-
-    in_data_size = (anglesnum * DetectorsLengthH_padded) * dtype.itemsize
-    output_dims_larger_grid = (DetectorsLengthH_padded, DetectorsLengthH_padded)
-    recon_data_size = (
-        np.prod(output_dims_larger_grid) * dtype.itemsize
-    )  # large volume in the algorithm
-    recon_data_size2 = recon_data_size  # x_rec linearised
-    d_recon = recon_data_size
-    d_recon2 = d_recon  # linearised, possibly a copy
-
-    data_r = in_data_size
-    Ad = recon_data_size
-    Ad2 = Ad
-    s = data_r
-    collection = (
-        in_data_size
-        + recon_data_size_original
-        + recon_data_size
-        + recon_data_size2
-        + d_recon
-        + d_recon2
-        + data_r
-        + Ad
-        + Ad2
-        + s
+    float_bytes = np.dtype(np.float32).itemsize
+    input_bytes = angles * width * np.dtype(dtype).itemsize
+    packed_input = angles * width * float_bytes
+    projection = angles * (width + 2 * detector_pad) * float_bytes
+    output_dims = _iterative_working_dims(non_slice_dims_shape, **kwargs)
+    returned_volume = (
+        math.prod(__calc_output_dim_recon(non_slice_dims_shape, **kwargs)) * 4
     )
-    astra_contribution = in_data_size + recon_data_size
+    output_pixels = math.prod(int(size) for size in output_dims)
+    volume = output_pixels * float_bytes
 
-    tot_memory_bytes = int(collection + astra_contribution)
-    return (tot_memory_bytes, 0)
+    # Conversion, padding and layout packing can coexist while preparing an
+    # owned projection buffer; the caller retains the original input.
+    preparation = packed_input + 2 * projection if detector_pad else packed_input
+    astra_workspace = projection + volume
+    # r = data - A(image); d = AT(r); normr2 = sum(d * d).
+    setup = max(
+        projection + volume + projection + astra_workspace,
+        3 * projection + volume,
+        2 * projection + 2 * volume + astra_workspace,
+        2 * projection + 3 * volume,
+    )
+    # Retain data, residual, image and search direction, plus one reusable
+    # projection and volume scratch. Norm reductions materialise an additional
+    # squared projection or volume; the search-direction update is in place.
+    solver_buffers = 3 * projection + 3 * volume
+    iteration = max(
+        solver_buffers + astra_workspace,
+        solver_buffers + projection,
+        solver_buffers + volume,
+    )
+    masking = solver_buffers + returned_volume
+    # The one-shot solver releases its state before the wrapper's contiguous
+    # output transpose, leaving only the reconstruction and its packed copy.
+    output_layout = 2 * returned_volume
+    per_slice = input_bytes + max(preparation, setup, iteration, masking, output_layout)
+    mask_workspace = 0
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
+        # int64 squared-distance and float64 sqrt planes coexist. Coordinates
+        # and their temporaries are vectors; the mask is shared by detector rows.
+        mask_workspace = (
+            2 * output_pixels + 3 * sum(int(size) for size in output_dims)
+        ) * np.dtype(np.int64).itemsize
+    # Independent stage maxima form a conservative linear bound. Small scalar
+    # reductions and 512-byte allocation rounding belong in the fixed reserve.
+    return int(per_slice), int(mask_workspace + 32 * 512)
+
+
+def _regularisation_workspace(output_dims, **kwargs):
+    """Return a denoiser's input-inclusive estimate; zero strength omits it."""
+    estimators = {
+        "ROF_TV": denoise._calc_memory_bytes_total_variation_ROF,
+        "PD_TV": denoise._calc_memory_bytes_total_variation_PD,
+        "SB_TV": denoise._calc_memory_bytes_total_variation_SB,
+        "FGP_TV": denoise._calc_memory_bytes_total_variation_FGP,
+        "TGV": denoise._calc_memory_bytes_total_generalised_variation,
+        "NDF": denoise._calc_memory_bytes_nonlinear_diffusion,
+    }
+    method = kwargs.get("regularisation_type", "PD_TV")
+    if method not in estimators:
+        raise ValueError(f"Unsupported regularisation_type: {method}")
+    if kwargs.get("regularisation_parameter", 0.000001) == 0:
+        return 0, 0
+    return estimators[method](
+        output_dims,
+        np.dtype(np.float32),
+        half_precision=kwargs.get("regularisation_half_precision", True),
+    )
 
 
 def _calc_memory_bytes_FISTA3d_tomobar(
@@ -590,46 +384,81 @@ def _calc_memory_bytes_FISTA3d_tomobar(
     dtype: np.dtype,
     **kwargs,
 ) -> Tuple[int, int]:
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
+    """Bound FISTA stages, including subset scratch and native regularisation.
+
+    Working storage is float32, independently of the original input dtype.
+    Subsets borrow the full prepared projections; scratch and ASTRA allowances
+    use the largest subset. Volumes use the padded working grid, before cropping.
+    ASTRA's extra projection/volume allowance is a heuristic, not a profiled
+    bound. CUDA context, compilation and unused pool blocks are not modelled.
+    """
+    angles, width = (int(size) for size in non_slice_dims_shape)
+    subsets = kwargs.get("subsets_number", 6)
+    if not isinstance(subsets, (int, np.integer)) or isinstance(subsets, bool):
+        raise ValueError("subsets_number must be an integer between 1 and view count")
+    if not 1 <= subsets <= angles:
+        raise ValueError("subsets_number must be between 1 and view count")
+    if kwargs.get("data_fidelity", "LS") != "LS":
+        raise ValueError("FISTA3d_tomobar supports only LS data fidelity")
+    detector_pad = kwargs.get("detector_pad", False)
     if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
+        detector_pad = __estimate_detectorHoriz_padding(width)
     elif detector_pad is False:
         detector_pad = 0
-
-    anglesnum = non_slice_dims_shape[0]
-    DetectorsLengthH_padded = non_slice_dims_shape[1] + 2 * detector_pad
-
-    # calculate the output shape
-    output_dims = _calc_output_dim_FISTA3d_tomobar(non_slice_dims_shape, **kwargs)
-    recon_data_size_original = (
-        np.prod(output_dims) * dtype.itemsize
-    )  # recon user-defined size
-
-    in_data_siz_pad = (anglesnum * DetectorsLengthH_padded) * dtype.itemsize
-    output_dims_larger_grid = (DetectorsLengthH_padded, DetectorsLengthH_padded)
-
-    residual_grad = in_data_siz_pad
-    out_data_size = np.prod(output_dims_larger_grid) * dtype.itemsize
-    X_t = out_data_size
-    X_old = out_data_size
-
-    grad_fidelity = out_data_size
-
-    fista_part = (
-        recon_data_size_original
-        + in_data_siz_pad
-        + residual_grad
-        + grad_fidelity
-        + X_t
-        + X_old
-        + out_data_size
+    float_dtype = np.dtype(np.float32)
+    input_bytes = angles * width * np.dtype(dtype).itemsize
+    packed_input = angles * width * float_dtype.itemsize
+    projection = angles * (width + 2 * detector_pad) * float_dtype.itemsize
+    subset_projection = (
+        math.ceil(angles / subsets) * (width + 2 * detector_pad) * float_dtype.itemsize
     )
-    regul_part = 8 * np.prod(output_dims_larger_grid) * dtype.itemsize
+    output_dims = _iterative_working_dims(non_slice_dims_shape, **kwargs)
+    returned_volume = (
+        math.prod(__calc_output_dim_recon(non_slice_dims_shape, **kwargs)) * 4
+    )
+    volume = math.prod(int(size) for size in output_dims) * float_dtype.itemsize
+    preparation = packed_input + 2 * projection if detector_pad else packed_input
 
-    tot_memory_bytes = int(fista_part + regul_part)
-    return (tot_memory_bytes, 0)
+    # powermethod runs before solver setup and retains its initial volume,
+    # previous iterates and old projection while projector results are created.
+    # Include one subset projection/volume for ASTRA during projector calls.
+    power_method = max(
+        4 * volume + 2 * subset_projection, 3 * volume + 3 * subset_projection
+    )
+    # Retain prepared projections, subset scratch and gradient, plus the image,
+    # momentum and an older image still referenced by the state within a step.
+    solver_buffers = projection + subset_projection + 4 * volume
+    gradient = solver_buffers + subset_projection + volume
+
+    regularisation_bytes, regularisation_fixed = _regularisation_workspace(
+        output_dims, **kwargs
+    )
+    if regularisation_bytes:
+        # The denoiser's input is the existing extrapolated image, already in
+        # solver_buffers. Keep its conservative packing/finite-check reserves.
+        regularisation = solver_buffers + regularisation_bytes - volume
+    else:
+        # A disabled proximal map can still allocate a clipped image.
+        regularisation = solver_buffers + (
+            volume if kwargs.get("nonnegativity", True) else 0
+        )
+    output_layout = 2 * returned_volume
+    per_slice = input_bytes + max(
+        preparation,
+        power_method,
+        gradient,
+        regularisation,
+        solver_buffers + returned_volume,
+        output_layout,
+    )
+    mask_workspace = 0
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
+        mask_workspace = (
+            2 * math.prod(int(size) for size in output_dims)
+            + 3 * sum(int(size) for size in output_dims)
+        ) * np.dtype(np.int64).itemsize
+    # Independent fixed/per-slice maxima form a conservative linear bound.
+    return int(per_slice), int(max(mask_workspace, regularisation_fixed) + 32 * 512)
 
 
 def _calc_memory_bytes_OSEM3d_tomobar(
@@ -637,39 +466,73 @@ def _calc_memory_bytes_OSEM3d_tomobar(
     dtype: np.dtype,
     **kwargs,
 ) -> Tuple[int, int]:
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
-    if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
-    elif detector_pad is False:
-        detector_pad = 0
+    """Bound OSEM/MLEM stages using float32 solver and regulariser storage.
 
-    anglesnum = non_slice_dims_shape[0]
-    DetectorsLengthH_padded = non_slice_dims_shape[1] + 2 * detector_pad
-
-    # calculate the output shape
-    output_dims = _calc_output_dim_OSEM3d_tomobar(non_slice_dims_shape, **kwargs)
-    recon_data_size_original = (
-        np.prod(output_dims) * dtype.itemsize
-    )  # recon user-defined size
-
-    in_data_siz_pad = (anglesnum * DetectorsLengthH_padded) * dtype.itemsize
-    output_dims_larger_grid = (DetectorsLengthH_padded, DetectorsLengthH_padded)
-
-    out_data_size = np.prod(output_dims_larger_grid) * dtype.itemsize
-    normalisation = out_data_size
-    Ax = in_data_siz_pad
-    ratio = in_data_siz_pad
-    backproj = out_data_size
-
-    mlem_part = (
-        recon_data_size_original + normalisation + Ax + ratio + backproj + out_data_size
+    Keep the full owned projection array; subsets borrow views and scratch is
+    sized for the largest subset. Sensitivity is cached for MLEM but released
+    before each proximal call in ordered-subset OSEM. ASTRA's extra projection
+    and volume allowance is a heuristic, not a profiled bound. Context,
+    compilation and unused pool blocks are outside this model.
+    """
+    angles, width = (int(size) for size in non_slice_dims_shape)
+    subsets = kwargs.get("subsets_number", 12)
+    if not isinstance(subsets, (int, np.integer)) or isinstance(subsets, bool):
+        raise ValueError("subsets_number must be an integer between 1 and view count")
+    if not 1 <= subsets <= angles:
+        raise ValueError("subsets_number must be between 1 and view count")
+    padding = kwargs.get("detector_pad", False)
+    if padding is True:
+        padding = __estimate_detectorHoriz_padding(width)
+    elif padding is False:
+        padding = 0
+    float_dtype = np.dtype(np.float32)
+    input_bytes = angles * width * np.dtype(dtype).itemsize
+    packed_input = angles * width * float_dtype.itemsize
+    projection = angles * (width + 2 * padding) * float_dtype.itemsize
+    subset_projection = (
+        math.ceil(angles / subsets) * (width + 2 * padding) * float_dtype.itemsize
     )
-    regul_part = 8 * np.prod(output_dims_larger_grid) * dtype.itemsize
-
-    tot_memory_bytes = int(mlem_part + regul_part)
-    return (tot_memory_bytes, 0)
+    output_dims = _iterative_working_dims(non_slice_dims_shape, **kwargs)
+    returned_volume = (
+        math.prod(__calc_output_dim_recon(non_slice_dims_shape, **kwargs)) * 4
+    )
+    volume = math.prod(int(size) for size in output_dims) * float_dtype.itemsize
+    preparation = packed_input + 2 * projection if padding else packed_input
+    # Current image, older image held by the state until a subset sweep returns,
+    # and reusable backprojection scratch. The prediction buffer becomes the
+    # ratio in place, so there is no independent full-data ratio allocation.
+    solver_buffers = projection + subset_projection + 3 * volume
+    astra_workspace = subset_projection + volume
+    # Sensitivity = AT(ones_like(subset)); previous scratch can remain live
+    # during recomputation. Sensitivity is one volume, never one per subset.
+    sensitivity = solver_buffers + subset_projection + volume + astra_workspace
+    projection_update = solver_buffers + volume + astra_workspace
+    retained_sensitivity = volume if subsets == 1 else 0
+    regularisation_bytes, regularisation_fixed = _regularisation_workspace(
+        output_dims, **kwargs
+    )
+    if regularisation_bytes:
+        # Reuse the current image as denoiser input; its input reservation is
+        # already counted in solver_buffers. Retain packing/finite-check bounds.
+        proximal = solver_buffers + retained_sensitivity + regularisation_bytes - volume
+    else:
+        proximal = (
+            solver_buffers
+            + retained_sensitivity
+            + (volume if kwargs.get("nonnegativity", True) else 0)
+        )
+    masking = solver_buffers + retained_sensitivity + returned_volume
+    output_layout = 2 * returned_volume
+    per_slice = input_bytes + max(
+        preparation, sensitivity, projection_update, proximal, masking, output_layout
+    )
+    mask_workspace = 0
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
+        mask_workspace = (
+            2 * math.prod(int(size) for size in output_dims)
+            + 3 * sum(int(size) for size in output_dims)
+        ) * np.dtype(np.int64).itemsize
+    return int(per_slice), int(max(mask_workspace, regularisation_fixed) + 32 * 512)
 
 
 def _calc_memory_bytes_ADMM3d_tomobar(
@@ -677,63 +540,165 @@ def _calc_memory_bytes_ADMM3d_tomobar(
     dtype: np.dtype,
     **kwargs,
 ) -> Tuple[int, int]:
-    detector_pad = 0
-    if "detector_pad" in kwargs:
-        detector_pad = kwargs["detector_pad"]
-    if detector_pad is True:
-        detector_pad = __estimate_detectorHoriz_padding(non_slice_dims_shape[1])
-    elif detector_pad is False:
-        detector_pad = 0
+    """Bound ADMM's warm start, preparation, data solve and proximal stages.
 
-    anglesnum = non_slice_dims_shape[0]
-    DetectorsLengthH_padded = non_slice_dims_shape[1] + 2 * detector_pad
-
-    # calculate the output shape
-    output_dims = _calc_output_dim_FISTA3d_tomobar(non_slice_dims_shape, **kwargs)
-    recon_data_size_original = (
-        np.prod(output_dims) * dtype.itemsize
-    )  # recon user-defined size
-
-    in_data_siz_pad = (anglesnum * DetectorsLengthH_padded) * dtype.itemsize
-    output_dims_larger_grid = (DetectorsLengthH_padded, DetectorsLengthH_padded)
-
-    out_data_size = np.prod(output_dims_larger_grid) * dtype.itemsize
-    x0 = out_data_size
-    x = out_data_size
-    z = out_data_size
-    u = out_data_size
-    grad_data = out_data_size
-    grad_admm = out_data_size
-    arithmetic = 3 * out_data_size
-
-    admm_part = (
-        recon_data_size_original
-        + in_data_siz_pad
-        + x0
-        + x
-        + z
-        + u
-        + grad_data
-        + grad_admm
-        + out_data_size
-        + arithmetic
+    CG is the wrapper default. Float32 solver storage follows the effective
+    padded working grid, independently of initialisation and output crop.
+    Original GPU weights retain their own dtype; owned weights are float32.
+    ASTRA workspace is a heuristic projection/volume allowance, not a profiled
+    upper bound. Context, compilation and unused pool blocks are not modelled.
+    """
+    angles, width = (int(size) for size in non_slice_dims_shape)
+    padding = kwargs.get("detector_pad", False)
+    if padding is True:
+        padding = __estimate_detectorHoriz_padding(width)
+    elif padding is False:
+        padding = 0
+    float_dtype = np.dtype(np.float32)
+    packed_input = angles * width * float_dtype.itemsize
+    input_bytes = angles * width * np.dtype(dtype).itemsize
+    projection = angles * (width + 2 * padding) * float_dtype.itemsize
+    output_dims = _iterative_working_dims(non_slice_dims_shape, **kwargs)
+    returned_volume = (
+        math.prod(__calc_output_dim_recon(non_slice_dims_shape, **kwargs)) * 4
     )
-    # Extra native full-data work for the optional CG/weighted objectives.
-    if kwargs.get("data_solver", "linearised") == "cg":
-        admm_part += 3 * out_data_size
-    if kwargs.get("data_fidelity", "LS") in ("PWLS", "SWLS"):
-        admm_part += in_data_siz_pad  # Owned, padded normalised weights.
-    if kwargs.get("data_fidelity", "LS") == "SWLS":
-        admm_part += 3 * DetectorsLengthH_padded * dtype.itemsize
+    volume = math.prod(int(size) for size in output_dims) * float_dtype.itemsize
+    fidelity = kwargs.get("data_fidelity", "LS")
+    solver = kwargs.get("data_solver", "cg")
+    initialisation = kwargs.get("initialisation")
+    if fidelity not in ("LS", "PWLS", "SWLS"):
+        raise ValueError(f"Unsupported data_fidelity: {fidelity}")
+    if solver not in ("cg", "linearised"):
+        raise ValueError(f"Unsupported data_solver: {solver}")
+    if initialisation not in (None, "FBP", "CGLS", "SIRT"):
+        raise ValueError(f"Unsupported initialisation: {initialisation}")
+    weights = kwargs.get("weights")
+    if fidelity == "LS" and weights is not None:
+        raise ValueError("weights are only supported for PWLS and SWLS")
+    if fidelity != "LS" and weights is None:
+        raise ValueError("weights are required for PWLS and SWLS")
+    original_weights = 0
+    owned_weights = 0
+    preparation = packed_input + 2 * projection if padding else packed_input
+    if weights is not None:
+        if not isinstance(weights, np.ndarray):
+            # NumPy weights are uploaded; only GPU originals consume device
+            # storage throughout the call. Read metadata without transferring.
+            original_weights = angles * width * np.dtype(weights.dtype).itemsize
+        owned_weights = projection
+        preparation = max(
+            preparation,
+            projection + packed_input + 2 * projection + projection // 4,
+        )
+    # Cached SWLS sums and transient weighted reductions have (rows, columns)
+    # shape, so their size is per slice rather than fixed across detector rows.
+    swls_workspace = (
+        4 * (width + 2 * padding) * float_dtype.itemsize if fidelity == "SWLS" else 0
+    )
+    astra_workspace = projection + volume
+    # Owned data/weights, projection scratch, image, data image z, scaled dual u,
+    # next-image buffer and reusable gradient. CG does not store another RHS.
+    solver_buffers = 2 * projection + owned_weights + 5 * volume
+    regularisation_bytes, regularisation_fixed = _regularisation_workspace(
+        output_dims, **kwargs
+    )
+    # PD-TV retains one dual per spatial axis between ADMM proximal calls. The
+    # denoiser estimate already includes those duals during the proximal stage.
+    cached_duals = 0
+    if regularisation_bytes and kwargs.get("regularisation_type", "PD_TV") == "PD_TV":
+        dual_dtype = (
+            np.float16
+            if kwargs.get("regularisation_half_precision", True)
+            else np.float32
+        )
+        cached_duals = (
+            math.prod(int(size) for size in output_dims)
+            * 3
+            * np.dtype(dual_dtype).itemsize
+        )
+    if solver == "cg":
+        # Copy of z, residual and direction, plus a multiplication/reduction
+        # temporary or projector workspace. These are reused for CG iterations.
+        data_solve = (
+            solver_buffers + cached_duals + 3 * volume + max(volume, astra_workspace)
+        )
+    else:
+        data_solve = solver_buffers + cached_duals + astra_workspace
+    # The returned CG image and proximal output coexist with the retired data
+    # and image buffers until the iteration commits its new bindings.
+    extra_data_image = volume if solver == "cg" else 0
+    if regularisation_bytes:
+        proximal = solver_buffers + extra_data_image + regularisation_bytes - volume
+    else:
+        proximal = (
+            solver_buffers
+            + extra_data_image
+            + (volume if kwargs.get("nonnegativity", False) else 0)
+        )
+    refresh_gradient = (
+        solver_buffers + extra_data_image + volume + cached_duals + astra_workspace
+    )
+    masking = solver_buffers + cached_duals + returned_volume
+    power_method = 0
+    if solver == "linearised" and kwargs.get("lipschitz_constant") is None:
+        power_method = (
+            projection
+            + owned_weights
+            + volume
+            + max(4 * volume + 2 * projection, 3 * volume + 3 * projection)
+        )
+    stage = max(
+        preparation,
+        power_method,
+        data_solve,
+        proximal,
+        refresh_gradient,
+        masking,
+        2 * returned_volume,
+    )
 
-    regul_part = 8 * np.prod(output_dims_larger_grid) * dtype.itemsize
+    warm_per_slice = warm_fixed = retained_fft = 0
+    retained_initial = volume if initialisation is not None else 0
+    if initialisation is not None:
+        warm_kwargs = {**kwargs, "recon_size": output_dims[0]}
+        estimator = {
+            "FBP": _calc_memory_bytes_FBP3d_tomobar,
+            "SIRT": _calc_memory_bytes_SIRT3d_tomobar,
+            "CGLS": _calc_memory_bytes_CGLS3d_tomobar,
+        }[initialisation]
+        warm_per_slice, warm_fixed = estimator(
+            non_slice_dims_shape, dtype, **warm_kwargs
+        )
+        if initialisation == "FBP":
+            # FBP's cached FFT plans survive while ADMM uses the warm image.
+            length = ramlak_fft_length(width + 2 * padding)
+            retained_fft = (
+                sum(
+                    cufft_estimate_1d(nx=length, fft_type=kind, batch=angles * 200)
+                    for kind in (CufftType.CUFFT_R2C, CufftType.CUFFT_C2R)
+                )
+                / 200
+            )
+    per_slice = original_weights + max(
+        warm_per_slice,
+        input_bytes + retained_initial + retained_fft + swls_workspace + stage,
+    )
+    mask_workspace = 0
+    if kwargs.get("recon_mask_radius", 2.0) is not None:
+        mask_workspace = (
+            2 * math.prod(int(size) for size in output_dims)
+            + 3 * sum(int(size) for size in output_dims)
+        ) * np.dtype(np.int64).itemsize
+    return math.ceil(per_slice), int(
+        max(mask_workspace, regularisation_fixed, warm_fixed) + 32 * 512
+    )
 
-    tot_memory_bytes = int(admm_part + regul_part)
-    return (tot_memory_bytes, 0)
 
+def __estimate_detectorHoriz_padding(detX_size: int) -> int:
+    """Pad each side to the square diagonal, with a 50% padding margin.
 
-def __estimate_detectorHoriz_padding(detX_size) -> int:
-    det_half = detX_size // 2
-    padded_value_exact = int(np.sqrt(2 * (det_half**2))) - det_half
-    padded_add_margin = padded_value_exact // 2
-    return padded_value_exact + padded_add_margin
+    Round upwards only after applying the margin to preserve it for odd and
+    small detector widths. This is a width-based heuristic for reducing
+    boundary artefacts, not a guarantee for arbitrary reconstruction geometry.
+    """
+    return math.ceil(1.5 * (math.sqrt(2.0) - 1.0) * detX_size / 2.0)

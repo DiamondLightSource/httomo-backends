@@ -2,11 +2,13 @@ from dataclasses import dataclass
 from enum import Enum
 from importlib import import_module
 from types import ModuleType
-from typing import Callable, List, Literal, Optional, Tuple
+from typing import Callable, Literal, Optional, Tuple
 from pathlib import Path
 import numpy as np
 
 import yaml
+
+from httomo_backends._optional import optional_backend_imports
 
 YAML_DIR = Path(__file__).parent / "packages/"
 
@@ -24,7 +26,7 @@ class Pattern(Enum):
 @dataclass(frozen=True)
 class GpuMemoryRequirement:
     multiplier: Optional[float] = 1.0
-    method: Literal["direct", "module"] = "direct"
+    method: Literal["direct", "module", "iterative"] = "direct"
 
 
 class MethodsDatabaseQuery:
@@ -122,7 +124,7 @@ class MethodsDatabaseQuery:
         p = self._get_method_info("memory_gpu")
         if p is None or p == "None":
             return None
-        if type(p) == list:
+        if type(p) is list:
             # convert to dict first
             d: dict = dict()
             for item in p:
@@ -171,7 +173,8 @@ class MethodsDatabaseQuery:
         path = self.module_path.split(".")
         path.insert(1, "supporting_funcs")
         module_mem_path += ".".join(path)
-        return import_module(module_mem_path)
+        with optional_backend_imports(self.module_path):
+            return import_module(module_mem_path)
 
     def swap_dims_on_output(self) -> bool:
         return self.module_path.startswith("tomopy.recon")

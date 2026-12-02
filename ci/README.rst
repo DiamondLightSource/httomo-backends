@@ -10,14 +10,20 @@ This checks all backend and built-in HTTomo metadata, including required fields,
 exact boolean types, allowed values, memory configuration structure, duplicate
 YAML keys and agreement with module lists. Structural errors fail CI.
 
-Padding and output-dimension support is inspected from Python source without
-importing processing libraries. Missing functions currently produce visible,
-nonblocking warnings while the remaining support is implemented. Locally, add
+Memory-estimator, padding and output-dimension support is inspected from Python
+source without importing processing libraries. A ``module`` strategy must define
+``_calc_memory_bytes_<method>``; an ``iterative`` strategy must define
+``_calc_memory_bytes_for_slices_<method>``. Missing or unreadable memory support
+fails validation, including legacy list-format registrations. Direct multipliers
+and null memory entries require no memory-support function. Missing padding or
+output-dimension functions currently produce visible, nonblocking warnings
+while the remaining support is implemented. Locally, add
 ``--strict-support`` to fail on these warnings too. The validator accepts existing
 legacy memory formats, including string ``None``, lists of field mappings and
 the ``iterative`` strategy; it does not change estimator formulas.
 
-The CPU job installs the wheel without GPU dependencies, then runs the core database,
+The CPU job installs the wheel normally, resolves its core dependencies and runs
+``pip check``. It then runs the core database,
 TomoPy padding, generator and API-contract tests outside the checkout. The
 ``tests_cpu`` suite checks packaged resources and release-validation failures.
 Tests that inspect real companion libraries are covered by the integration jobs.
@@ -25,7 +31,8 @@ Tests marked ``backend_templates`` run after template generation in the hosted
 backend job; CPU checks use synthetic fixtures without processing dependencies.
 
 ``code_quality.yml`` checks workflow syntax with actionlint, YAML/TOML syntax,
-Ruff and Black for CI/documentation/installed-package tooling, and Python syntax
+Ruff for the package and CI/documentation/installed-package tooling, Black for
+CI/documentation/installed-package tooling, and Python syntax
 throughout the package and existing tests. Enable the same local hooks with::
 
     python -m pip install pre-commit==4.5.1
@@ -62,6 +69,18 @@ invoked by a pull request.
 
 Useful local checks
 -------------------
+
+Run core tests from a development checkout, including a GPU-enabled environment::
+
+    python -m pytest tests_cpu
+
+Core import tests block processing-library imports in a fresh interpreter, so
+having CuPy or ToMoBAR installed does not cause a failure. Two environment
+checks are skipped unless ``--installed-core`` is selected. That option is
+reserved for testing an installed wheel from outside the checkout in a clean
+CPU environment; the hosted CPU job always enables it. It additionally checks
+that the imported package is outside the source tree and that processing
+libraries are absent. Do not use it in a GPU development environment.
 
 In a CPU environment, build and validate the core package::
 

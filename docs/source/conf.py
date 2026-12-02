@@ -76,7 +76,14 @@ autosummary_generate = True
 numfig = True
 nitpicky = True
 templates_path = ["_templates"]
-exclude_patterns = ["**/.ipynb_checkpoints", "**/.virtual_documents"]
+# Older builds generated package autodoc stubs here. The reference now uses
+# the YAML catalogue; ignore leftover stubs so existing and fresh checkouts
+# build the same pages without importing optional processing dependencies.
+exclude_patterns = [
+    "**/.ipynb_checkpoints",
+    "**/.virtual_documents",
+    "api/httomo_backends*.rst",
+]
 napoleon_use_ivar = True
 add_module_names = False
 autodoc_typehints = "none"

@@ -1,6 +1,7 @@
 """Validate method metadata without importing processing libraries.
 
 Run ``python -m httomo_backends.scripts.validate_database`` before packaging.
+Registered module/iterative memory estimators must exist in supporting source.
 Missing padding/shape support is reported as warnings until that integration is
 complete; ``--strict-support`` makes those warnings fail the command too.
 """
@@ -198,12 +199,30 @@ def _support(root, methods, result):
             .joinpath(*modules)
             .with_suffix(".py")
         )
-        for flag, prefix in (
-            ("padding", "_calc_padding_"),
-            ("output_dims_change", "_calc_output_dim_"),
-        ):
-            if info.get(flag) is not True:
-                continue
+        requirements = [
+            (f"{flag}=true", prefix, result.warnings)
+            for flag, prefix in (
+                ("padding", "_calc_padding_"),
+                ("output_dims_change", "_calc_output_dim_"),
+            )
+            if info.get(flag) is True
+        ]
+        memory = info.get("memory_gpu")
+        # Invalid metadata has already been reported. Only valid callable
+        # strategies require source support; direct/null entries need none.
+        if not _null(memory) and not _memory_errors(memory):
+            if isinstance(memory, list):
+                memory = {key: value for part in memory for key, value in part.items()}
+            strategy = memory["method"]
+            prefix = {
+                "module": "_calc_memory_bytes_",
+                "iterative": "_calc_memory_bytes_for_slices_",
+            }.get(strategy)
+            if prefix is not None:
+                requirements.append(
+                    (f"memory_gpu.method={strategy}", prefix, result.errors)
+                )
+        for declaration, prefix, messages in requirements:
             if path not in cache:
                 try:
                     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -217,17 +236,17 @@ def _support(root, methods, result):
             functions = cache[path]
             function = prefix + name
             if isinstance(functions, str):
-                result.warnings.append(
-                    f"{method}: {flag}=true; cannot verify {function} in {path.relative_to(root)}: {functions}"
+                messages.append(
+                    f"{method}: {declaration}; cannot verify {function} in {path.relative_to(root)}: {functions}"
                 )
             elif function not in functions:
-                result.warnings.append(
-                    f"{method}: {flag}=true; missing {function} in {path.relative_to(root)}"
+                messages.append(
+                    f"{method}: {declaration}; missing {function} in {path.relative_to(root)}"
                 )
 
 
 def validate_database(root: Path = ROOT) -> ValidationResult:
-    """Check all metadata, module lists and declared padding/shape support."""
+    """Check metadata, module lists and declared memory/padding/shape support."""
     root = Path(root)
     result = ValidationResult()
     internal = _load(root / "httomo.yaml", result)

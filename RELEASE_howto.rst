@@ -1,17 +1,40 @@
 HTTomo-backends release how-to
-------------------------------
+=============================
 
-In order to update the yaml templates on the documentation page and build the `httomo-backends` PyPi package (with the updated templates) one need to do the steps bellow: 
+Prepare and validate
+--------------------
 
-* update version of `httomo-backends`` in the `pyproject.toml` file. Change it respectively to changes in the libraries as well as httomo. For example, if it is a simple update of parameters of the existing methods in libraries change the micro version, if a new method added to libraries change the minor version and if there were significant, possibly backward incompatible, changes in httomo and supporting scripts, then change the major version. 
+* Select compatible companion versions in the shared backend setup action,
+  ``.github/actions/setup-backends/action.yml``. CUDA, NumPy, CuPy and TomoPy
+  dependencies are specified in ``docs/source/template-conda-requirements.yml``;
+  ``doc-conda-requirements.yml`` contains only documentation tools.
+* Run the database, API and template checks described in ``ci/README.rst`` in
+  the corresponding core and backend environments. Confirm numerical GPU tests
+  separately; template generation does not execute processing algorithms.
+* Confirm the CPU, code-quality and backend-template workflows pass for the
+  intended release commit. Ensure the companion revisions used by CI include
+  the APIs required by the estimators.
 
-* If one needs to update TomoPy's templates then update the version of `tomopy` in `./docs/source/doc-conda-requirements.yml`
+Version and publish
+-------------------
 
-* The same applies for the PyPi build, update the `tomopy` version in `/.github/workflows/httomo_backends_pypi_publish.yml`,  if needed. 
+The version is derived from Git tags by ``setuptools-git-versioning``; it is not
+edited in ``pyproject.toml``. Choose a patch version for compatible corrections,
+a minor version for added functionality, and a major version for incompatible
+changes.
 
-* Tag the `main` branch and make a release to trigger the PyPi build. 
+Tag the validated release commit on ``main`` with ``v<version>`` and push that
+tag when ready to publish. A ``v*`` tag triggers
+``.github/workflows/httomo_backends_pypi_publish.yml``, which:
 
-Please note that there might be no need to update `httomolib` and `httomolibgpu` versions as by default the pip installed versions will be the latest.
+* Generates backend templates using the shared backend workflow.
+* Includes the generated template artifact in the wheel and source distribution.
+* Checks package resources and verifies that the built version matches the tag.
+* Publishes the validated distributions through the ``pypi`` environment using
+  PyPI trusted publishing, subject to that environment's protection rules.
 
-
-
+Generated backend templates are ignored by Git. They must be generated before
+building locally if they are to be included in the package. The release workflow
+performs this step automatically. Compatible backend dependencies must be chosen
+explicitly; the latest published companions are not necessarily compatible with
+development changes in this repository.

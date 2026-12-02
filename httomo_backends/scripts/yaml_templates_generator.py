@@ -39,6 +39,7 @@ import yaml
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from httomo_backends._optional import optional_backend_imports  # noqa: E402
 from httomo_backends.scripts._yaml_utils import (
     atomic_write,
     validate_name,
@@ -67,7 +68,8 @@ def yaml_generator(
         validate_name(module_name, dotted=True)
     templates = []
     for module_name in modules_list:
-        imported_module = importlib.import_module(module_name)
+        with optional_backend_imports(module_name):
+            imported_module = importlib.import_module(module_name)
         exports = getattr(imported_module, "__all__", None)
         if not isinstance(exports, (list, tuple)):
             raise ValueError(f"{module_name}: expected an __all__ list of method names")
@@ -106,8 +108,13 @@ def build_method_template(module_name: str, method_name: str, method) -> Dict:
     if not callable(method):
         raise ValueError(f"{module_name}.{method_name}: export is not callable")
     params_dict: Dict[str, Any] = {}
+    discard = set(_get_discard_keys())
+    if (module_name, method_name) == ("httomolibgpu.prep.phase", "paganin_filter"):
+        # This dtype controls shape-only memory estimation, not filtering.
+        # Do not discard legitimate dtype parameters on other processing APIs.
+        discard.add("dtype")
     for name, value in inspect.signature(method).parameters.items():
-        if name in _get_discard_keys() or value.kind in (
+        if name in discard or value.kind in (
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         ):

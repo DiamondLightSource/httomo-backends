@@ -12,6 +12,7 @@ import pkgutil
 
 import yaml
 
+from httomo_backends._optional import optional_backend_imports
 from httomo_backends.scripts.yaml_templates_generator import build_method_template
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +29,8 @@ DEFERRED_METHODS = {
 
 def _public_api(package):
     """Discover exported processing functions, including newly added modules."""
-    library = import_module(package)
+    with optional_backend_imports(package):
+        library = import_module(package)
     api = {}
     for info in pkgutil.walk_packages(library.__path__, package + "."):
         relative = info.name.removeprefix(package + ".")
@@ -36,7 +38,8 @@ def _public_api(package):
             continue
         if any(part.startswith("_") for part in relative.split(".")):
             continue
-        module = import_module(info.name)
+        with optional_backend_imports(package):
+            module = import_module(info.name)
         methods = {
             name: getattr(module, name)
             for name in getattr(module, "__all__", ())
@@ -143,7 +146,8 @@ def main():
     args = parser.parse_args()
     errors = []
     for package in args.package or PACKAGES:
-        library = import_module(package)
+        with optional_backend_imports(package):
+            library = import_module(package)
         print(f"Checking {package}: {library.__file__}")
         errors.extend(validate_package(package))
     for error in errors:

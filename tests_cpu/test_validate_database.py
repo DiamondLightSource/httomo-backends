@@ -1,6 +1,7 @@
 """Database validation must catch malformed metadata without backend imports."""
 
 from copy import deepcopy
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -113,10 +114,18 @@ def test_unknown_metadata_field_is_rejected(database):
         {"method": "module", "multiplier": "None"},
         {"method": "iterative", "multiplier": "None"},
         [{"method": "direct"}, {"multiplier": 2}],
+        [{"method": "module"}, {"multiplier": None}],
+        [{"method": "iterative"}, {"multiplier": "None"}],
     ],
 )
 def test_existing_memory_formats_are_accepted(database, value):
     write_info(database, memory_gpu=value)
+    path = database / "backends/tomopy/supporting_funcs/prep/example.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "def _calc_memory_bytes_run(shape, dtype, **kwargs): pass\n"
+        "def _calc_memory_bytes_for_slices_run(shape, dtype, **kwargs): pass\n"
+    )
     assert checks.validate_database(database).errors == []
 
 
@@ -261,7 +270,7 @@ def test_cli_fails_on_structural_errors(database, capsys):
     assert "ERROR: tomopy.prep.example.run: pattern" in capsys.readouterr().out
 
 
-def test_packaged_database_passes_without_loading_processing_libraries(tmp_path):
+def test_database_passes_without_loading_processing_libraries(tmp_path):
     # A fresh interpreter also checks the documented module entry point and imports.
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
@@ -269,7 +278,8 @@ def test_packaged_database_passes_without_loading_processing_libraries(tmp_path)
         [
             sys.executable,
             "-c",
-            "import sys; from httomo_backends.scripts.validate_database import main; code = main(); assert not {'numpy', 'cupy', 'tomopy', 'httomolib', 'httomolibgpu', 'tomobar'} & sys.modules.keys(); sys.exit(code)",
+            "import sys; sys.path.insert(0, sys.argv.pop()); from httomo_backends.scripts.validate_database import main; code = main([]); assert not {'numpy', 'cupy', 'tomopy', 'httomolib', 'httomolibgpu', 'tomobar'} & sys.modules.keys(); sys.exit(code)",
+            str(Path(checks.__file__).resolve().parents[2]),
         ],
         cwd=tmp_path,
         env=env,
@@ -278,3 +288,88 @@ def test_packaged_database_passes_without_loading_processing_libraries(tmp_path)
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "0 metadata errors" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "strategy,prefix",
+    [
+        ("module", "_calc_memory_bytes_"),
+        ("iterative", "_calc_memory_bytes_for_slices_"),
+    ],
+)
+@pytest.mark.parametrize("legacy", [False, True])
+def test_missing_memory_estimator_fails_without_strict_support(
+    database, capsys, strategy, prefix, legacy
+):
+    memory = {"method": strategy, "multiplier": None}
+    if legacy:
+        memory = [{key: value} for key, value in memory.items()]
+    write_info(database, memory_gpu=memory)
+    result = checks.validate_database(database)
+    assert result.warnings == []
+    assert len(result.errors) == 1
+    assert f"memory_gpu.method={strategy}" in result.errors[0]
+    assert prefix + "run" in result.errors[0]
+    assert "supporting module is missing" in result.errors[0]
+    assert checks.main(["--root", str(database)]) == 1
+    assert "ERROR: tomopy.prep.example.run" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "strategy,prefix",
+    [
+        ("module", "_calc_memory_bytes_"),
+        ("iterative", "_calc_memory_bytes_for_slices_"),
+    ],
+)
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def {prefix}other(*args): pass\n",
+        "def outer():\n    def {prefix}run(*args): pass\n",
+        "def broken(:\n",
+    ],
+)
+def test_memory_estimator_requires_matching_top_level_function(
+    database, strategy, prefix, source
+):
+    write_info(database, memory_gpu={"method": strategy, "multiplier": None})
+    path = database / "backends/tomopy/supporting_funcs/prep/example.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(source.format(prefix=prefix))
+    result = checks.validate_database(database)
+    assert len(result.errors) == 1
+    assert prefix + "run" in result.errors[0]
+    assert result.warnings == []
+
+
+@pytest.mark.parametrize(
+    "strategy,prefix",
+    [
+        ("module", "_calc_memory_bytes_"),
+        ("iterative", "_calc_memory_bytes_for_slices_"),
+    ],
+)
+def test_memory_support_never_imports_or_executes_processing_code(
+    database, strategy, prefix
+):
+    write_info(database, memory_gpu={"method": strategy, "multiplier": None})
+    path = database / "backends/tomopy/supporting_funcs/prep/example.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "import unavailable_gpu_backend\n"
+        "raise AssertionError('must not execute')\n"
+        f"def {prefix}run(shape, dtype, **kwargs):\n"
+        "    raise AssertionError('must not call')\n"
+    )
+    result = checks.validate_database(database)
+    assert result.errors == result.warnings == []
+
+
+@pytest.mark.parametrize(
+    "memory", [None, "None", {"method": "direct", "multiplier": 2}]
+)
+def test_non_callable_memory_modes_do_not_require_support_source(database, memory):
+    write_info(database, memory_gpu=memory)
+    result = checks.validate_database(database)
+    assert result.errors == result.warnings == []

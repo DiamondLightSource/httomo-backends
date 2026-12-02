@@ -16,6 +16,11 @@ Update an existing environment with::
 
     conda env update -f docs/source/doc-conda-requirements.yml
 
+Alternatively, in an existing Python environment, install the documentation
+extra from the repository root::
+
+    python -m pip install -e '.[docs]'
+
 The ranges target Sphinx 9, Sphinx Book Theme 1.4 and Sphinx Design 0.8.
 Rendering existing templates requires no processing libraries or GPU. There
 are no notebooks in this documentation, so Pandoc and nbsphinx are not required.

@@ -26,11 +26,24 @@ How does it work:
 
 Please note that the package from which the modules are extracted, must be installed into your conda environment.
 
-**For TomoPy templates only.** After templates have been generated for TomoPy, we need to remove the ones that are not currently supported by HTTomo. We do that by looking into the library file that exists in HTTomo for TomoPy.
+Use ``--supported-only`` to generate only methods registered in this package,
+including TomoPy methods. This avoids a separate filtering step. The legacy
+``yaml_unsupported_tomopy_remove`` command remains available for existing
+catalogues.
 
-.. code-block:: console
+From a checkout, the shell helper generates all three backend catalogues with
+the active Python environment::
 
-   $ python -m httomo_backends.scripts.yaml_unsupported_tomopy_remove -t /path/to/templates/ -l /path/to/library/file
+    bash httomo_backends/scripts/templates_pipelines_gen.sh
+
+Choose a destination and one or more backends explicitly::
+
+    bash httomo_backends/scripts/templates_pipelines_gen.sh /path/to/templates httomolibgpu
+
+The default destination is ``httomo_backends/yaml_templates`` inside the
+checkout. The helper works from any directory, stops on errors and does not
+write to another environment's installed package. Its historical name includes
+``pipelines``; build pipelines separately using the directive generator below.
 
 Keeping templates compatible
 ----------------------------
@@ -108,6 +121,14 @@ fail CI before packaging and template generation. Missing padding or
 output-dimension supporting functions are reported as warnings; add
 ``--strict-support`` to make those warnings fail the command as well. Supporting
 functions are inspected without importing or executing their modules.
+
+Memory estimator registrations are also checked without importing processing
+libraries. ``module`` entries require ``_calc_memory_bytes_<method>`` and
+``iterative`` entries require ``_calc_memory_bytes_for_slices_<method>`` in the
+corresponding supporting module. Missing functions, missing modules or invalid
+Python source are validation errors. Direct multipliers and null entries do not
+require estimator functions. Existing padding/output-support warnings retain
+their separate ``--strict-support`` behaviour.
 
 Expand a directive file into a pipeline with an explicit output file::
 

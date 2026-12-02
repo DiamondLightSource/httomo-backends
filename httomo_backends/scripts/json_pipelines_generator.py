@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
+"""Inspect pipeline directives as dictionaries for JSON consumers.
+
+For one directive file::
+
+    from httomo_backends.scripts.json_pipelines_generator import json_pipeline_generator
+    result = json_pipeline_generator("path/to/directive.yaml")
+
+For the packaged pipeline catalogue::
+
+    from httomo_backends.scripts.json_pipelines_generator import process_all_yaml_files
+    result = process_all_yaml_files()
+"""
+
 import importlib
 import inspect
-import yaml
-from typing import Dict, Any
+import json
 import os
+from typing import Any, Dict
 
-"""This script provides a function `json_pipeline_generator` to generate JSON objects 
-containing method and module names out of directive YAML files.
-
-to generate JSON for single directive yaml file : 
-from generate_pipeline_json import process_all_yaml_files
-
-result = json_pipeline_generator(<address to yaml_file>)
-
-to generate a JSON for all directive yaml files in the pipelines_full directory :
-from generate_pipeline_json import process_all_yaml_files
-
-result = process_all_yaml_files()
-"""
+import yaml
 
 # Directory containing YAML files relative to this script
 PIPELINES_DIR = os.path.join(
@@ -190,9 +191,6 @@ def json_pipeline_generator(input_yaml: str) -> Dict[str, Any]:
         print(f"Error occurred: {str(e)}")
         return {}
 
-
-import json
-import os
 
 # Path to the priority configuration file
 PRIORITY_FILE = os.path.join(PIPELINES_DIR, "pipeline_priority.json")
