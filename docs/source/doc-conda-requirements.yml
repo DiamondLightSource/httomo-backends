@@ -2,19 +2,10 @@ name: httomo-backends-docs
 channels:
   - conda-forge
 dependencies:
-  - python==3.12
-  - sphinx>=9.0,<=9.1.0
-  - numpy
-  - tomopy==1.15.3  
-  - sphinx-book-theme
-  - nbsphinx
-  - pandoc
-  - jinja2
-  - sphinx-design
-  - sphinx-copybutton
-  - pyyaml
-  - ipython
-  - ghp-import
-  - loguru
-  - graypy
-  - tqdm
+  - python>=3.12,<3.15
+  - sphinx>=9.1,<10
+  - sphinx-book-theme>=1.4,<2
+  - sphinx-design>=0.8,<1
+  - sphinx-copybutton>=0.5.2,<0.6
+  - pyyaml>=6,<7
+  - ghp-import>=2.1,<3

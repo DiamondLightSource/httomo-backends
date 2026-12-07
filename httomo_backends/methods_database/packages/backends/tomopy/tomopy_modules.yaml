@@ -6,5 +6,6 @@
 - tomopy.prep.stripe
 - tomopy.recon.algorithm
 - tomopy.recon.rotation
+- tomopy.recon.wrappers
 - tomopy.sim.project
 

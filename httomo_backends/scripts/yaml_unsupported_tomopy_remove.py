@@ -24,11 +24,7 @@ that are not currently supported by httomo. We do that by looking into
 the library file for TomoPy."""
 
 import argparse
-import importlib
-import inspect
 import os
-import re
-import shutil
 from pathlib import Path
 
 import yaml
@@ -44,7 +40,6 @@ def templates_filter(path_to_modules: str, library_file: str) -> int:
     Returns:
         int: returns zero if the processing is succesfull
     """
-    software_name = "tomopy"
     yaml_info_path = Path(library_file)
     if not yaml_info_path.exists():
         err_str = f"The YAML file {yaml_info_path} doesn't exist."

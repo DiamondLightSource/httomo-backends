@@ -1,0 +1,56 @@
+name: CPU tests and package validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-tests:
+    name: Installed package without CUDA (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            tests_cpu/requirements.txt
+            pyproject.toml
+      - name: Install CPU test tools
+        run: python -m pip install build twine -r tests_cpu/requirements.txt
+      - name: Validate method database
+        run: python -m httomo_backends.scripts.validate_database
+      - name: Build and validate package
+        run: |
+          python -m build
+          python -m twine check --strict dist/*
+          python ci/check_distributions.py dist
+      - name: Install core wheel with its dependencies
+        run: |
+          python -m pip install dist/*.whl
+          python -m pip check
+      - name: Test the installed package outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: >-
+          python -m pytest --import-mode=importlib --installed-core
+          "$GITHUB_WORKSPACE/tests_cpu"
+          "$GITHUB_WORKSPACE/tests/test_method_query.py"
+          "$GITHUB_WORKSPACE/tests/test_tomopy.py"
+          "$GITHUB_WORKSPACE/tests/test_yaml_generators.py"
+          "$GITHUB_WORKSPACE/tests/test_api_compatibility.py"
+          -m "not backend_templates"
+          -o addopts="-ra --tb=short"

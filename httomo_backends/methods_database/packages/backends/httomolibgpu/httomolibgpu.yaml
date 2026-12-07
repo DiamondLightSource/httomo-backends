@@ -7,8 +7,8 @@ misc:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.0
-        method: direct
+        multiplier: None
+        method: module
   corr:
     median_filter:
       pattern: all
@@ -17,29 +17,9 @@ misc:
       save_result_default: False
       padding: True
       memory_gpu:
-        multiplier: 2.5
-        method: direct
+        multiplier: None
+        method: module
     remove_outlier:
-      pattern: all
-      output_dims_change: False
-      implementation: gpu_cupy
-      save_result_default: False
-      padding: True
-      memory_gpu:
-        multiplier: 2.5
-        method: direct
-  blend:
-    seam_blend_stitched_data:
-      pattern: projection
-      output_dims_change: True
-      implementation: gpu_cupy
-      save_result_default: False
-      padding: False
-      memory_gpu:
-        multiplier: 2.5
-        method: direct
-  denoise:
-    non_local_means:
       pattern: all
       output_dims_change: False
       implementation: gpu_cupy
@@ -48,6 +28,26 @@ misc:
       memory_gpu:
         multiplier: None
         method: module
+  blend:
+    seam_blend_stitched_data:
+      pattern: projection
+      output_dims_change: True
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: False
+      memory_gpu:
+        multiplier: None
+        method: module
+  denoise:
+    non_local_means:
+      pattern: all
+      output_dims_change: False
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: True
+      memory_gpu:
+        multiplier: null
+        method: module
     total_variation_ROF:
       pattern: all
       output_dims_change: False
@@ -55,8 +55,8 @@ misc:
       save_result_default: False
       padding: True
       memory_gpu:
-        multiplier: 6.1
-        method: direct
+        multiplier: null
+        method: module
     total_variation_PD:
       pattern: all
       output_dims_change: False
@@ -64,8 +64,44 @@ misc:
       save_result_default: False
       padding: True
       memory_gpu:
-        multiplier: 9.1
-        method: direct        
+        multiplier: null
+        method: module
+    total_variation_SB:
+      pattern: all
+      output_dims_change: False
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: True
+      memory_gpu:
+        multiplier: null
+        method: module
+    total_variation_FGP:
+      pattern: all
+      output_dims_change: False
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: True
+      memory_gpu:
+        multiplier: null
+        method: module
+    total_generalised_variation:
+      pattern: all
+      output_dims_change: False
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: True
+      memory_gpu:
+        multiplier: null
+        method: module
+    nonlinear_diffusion:
+      pattern: all
+      output_dims_change: False
+      implementation: gpu_cupy
+      save_result_default: False
+      padding: True
+      memory_gpu:
+        multiplier: null
+        method: module
   morph:
     sino_360_to_180:
       pattern: sinogram
@@ -92,8 +128,8 @@ misc:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 2.1
-        method: direct
+        multiplier: None
+        method: module
   rescale:
     rescale_to_int:
       pattern: all
@@ -122,8 +158,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 3.0
-        method: direct      
+        multiplier: None
+        method: module
   phase:
     paganin_filter:
       pattern: projection
@@ -134,15 +170,6 @@ prep:
       memory_gpu:
         multiplier: None
         method: iterative
-    paganin_filter_savu_legacy:
-      pattern: projection
-      output_dims_change: False
-      implementation: gpu_cupy
-      save_result_default: False
-      padding: False
-      memory_gpu:
-        multiplier: None
-        method: iterative       
   alignment:
     distortion_correction_proj_discorpy:
       pattern: projection
@@ -151,8 +178,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.2
-        method: direct
+        multiplier: None
+        method: module
   stripe:
     remove_stripe_based_sorting:
       pattern: sinogram
@@ -161,8 +188,8 @@ prep:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 1.17
-        method: direct
+        multiplier: None
+        method: module
     remove_stripe_fw:
       pattern: sinogram
       output_dims_change: False
@@ -272,7 +299,7 @@ recon:
       padding: True
       memory_gpu:
         multiplier: None
-        method: module        
+        method: module
   rotation:
     find_center_vo:
       pattern: projection
@@ -281,7 +308,7 @@ recon:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 0
+        multiplier: 2.0
         method: direct
     find_center_360:
       pattern: projection
@@ -299,7 +326,7 @@ recon:
       save_result_default: False
       padding: False
       memory_gpu:
-        multiplier: 0
+        multiplier: 2.0
         method: direct
     find_center_metric_recon:
       pattern: projection

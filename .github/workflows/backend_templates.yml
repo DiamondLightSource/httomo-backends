@@ -1,0 +1,41 @@
+name: Generate and validate backend templates
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-backends
+      - name: Validate method database
+        run: python -m httomo_backends.scripts.validate_database
+      - name: Generate registered templates
+        run: |
+          for backend in tomopy httomolib httomolibgpu; do
+            python -m httomo_backends.scripts.yaml_templates_generator --supported-only \
+              -i "httomo_backends/methods_database/packages/backends/$backend/${backend}_modules.yaml" \
+              -o "httomo_backends/yaml_templates/$backend"
+          done
+      - name: Check templates against installed APIs
+        run: python -m httomo_backends.scripts.validate_api
+      - name: Check generated pipeline templates
+        run: |
+          python -m pip install pytest pytest-mock
+          python -m pytest tests/test_yaml_generators.py -m backend_templates --strict-markers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaml_templates
+          path: httomo_backends/yaml_templates/
+          if-no-files-found: error

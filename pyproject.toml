@@ -24,7 +24,7 @@ dev_template = "{tag}"
 
 [project]
 name = "httomo-backends"
-version = "1.3.1"
+dynamic = ["version"]
 description = "Supplementary files for HTTomo backends."
 readme = "README.rst"
 license = {text = "BSD-3-Clause"}
@@ -45,22 +45,37 @@ classifiers = [
 
 requires-python = ">=3.12"
 dependencies = [
-    "numpy==2.4.*",
-    "pyyaml",
-    "cupy==14.2.*",
-    "nvtx",
-    "toml",
-    "imageio",
-    "h5py",
-    "astra-toolbox",
-    "tomobar",
-    "scikit-image",
+    "numpy>=2.4,<3",
+    "PyYAML>=6,<7",
+    "ruamel.yaml",
 ]
 
 [project.optional-dependencies]
+# CUDA and companion API compatibility must also be checked; see installation docs.
+gpu = [
+    "cupy==14.2.*",
+    "nvtx",
+    "astra-toolbox>=2.5",
+    "tomobar",
+    "httomolibgpu",
+]
+# TomoPy is distributed separately through Conda, not PyPI.
+cpu-backends = ["httomolib"]
 dev = [
-    "pytest",
+    "pytest>=8,<10",
     "pytest-mock",
+    "ruff==0.15.0",
+    "black==26.1.0",
+    "pre-commit==4.5.1",
+    "imageio",
+    "h5py",
+]
+docs = [
+    "sphinx>=9.1,<10",
+    "sphinx-book-theme>=1.4,<2",
+    "sphinx-design>=0.8,<1",
+    "sphinx-copybutton>=0.5.2,<0.6",
+    "ghp-import>=2.1,<3",
 ]
 
 [project.urls]
@@ -112,4 +127,5 @@ filterwarnings = [
 ]
 markers = [
     "cupy: GPU dependent tests (deselect with '-m \"not cupy\"')",
+    "backend_templates: requires templates generated from the processing backends",
 ]

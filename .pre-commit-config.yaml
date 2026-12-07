@@ -1,0 +1,24 @@
+repos:
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        # HTTomo pipeline directives can contain custom sweep tags.
+        args: [--unsafe]
+      - id: check-toml
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.0
+    hooks:
+      - id: ruff-check
+        args: [--select, 'F,E4,E7,E9']
+        files: ^(ci/|docs/(build_docs\.py|source/(conf|yaml_doc_generator)\.py|tests/)|tests_cpu/|httomo_backends/)
+  - repo: https://github.com/psf/black-pre-commit-mirror
+    rev: 26.1.0
+    hooks:
+      - id: black
+        args: [--workers=1]
+        files: ^(ci/|docs/(build_docs\.py|source/(conf|yaml_doc_generator)\.py|tests/)|tests_cpu/|httomo_backends/scripts/validate_database\.py)

@@ -14,23 +14,40 @@ Purpose of HTTomo-backends
 Installation
 ============
 
-HTTomo-backends is available on PyPI, so it can be installed into either a virtual environment
-or a conda environment.
+A normal install provides the method database, estimators that need only NumPy,
+and YAML tools without installing processing libraries or CUDA::
 
-Virtual environment
-~~~~~~~~~~~~~~~~~~~
-.. code-block:: console
+   python -m pip install httomo-backends
 
-   $ python -m venv httomo-backends
-   $ source httomo-backends/bin/activate
-   $ pip install httomo-backends
+Optional dependencies are selected explicitly::
 
-Conda environment
-~~~~~~~~~~~~~~~~~
+   python -m pip install 'httomo-backends[cpu-backends]'
+   python -m pip install 'httomo-backends[gpu]'
+   python -m pip install 'httomo-backends[dev,docs]'
 
-.. code-block:: console
+``cpu-backends`` installs HTTomolib. Install TomoPy separately with Conda::
 
-   $ conda create --name httomo-backends
-   $ conda activate httomo-backends
-   $ conda install -c conda-forge cupy==14.2.*
-   $ pip install httomo-backends
+   conda install -c conda-forge tomopy
+
+For GPU work, first prepare a compatible NVIDIA driver and CUDA environment.
+Installing CuPy through Conda avoids building the ``cupy`` source distribution::
+
+   conda install -c conda-forge 'cupy==14.2.*' 'cuda-version=12.6' 'astra-toolbox>=2.5'
+   python -m pip install 'httomo-backends[gpu]'
+
+The GPU extra declares Python dependencies; it does not install the NVIDIA driver
+or guarantee companion API compatibility. This development checkout uses updated
+HTTomolibGPU and ToMoBAR APIs that require matching development checkouts until
+compatible releases are available. See the `installation guide
+<https://diamondlightsource.github.io/httomo-backends/introduction/installation.html>`_
+for details. Documentation builds from an existing catalogue need only ``docs``;
+``dev`` provides test and formatting tools, without processing libraries.
+
+Documentation
+=============
+
+Browse the `documentation <https://diamondlightsource.github.io/httomo-backends/>`_
+for YAML templates, method execution requirements and pipeline-generation tools.
+To build locally, follow ``docs/source/development/documentation.rst``. The
+documentation can render an existing YAML catalogue without processing libraries
+or a GPU; refreshing templates uses the libraries installed in your environment.

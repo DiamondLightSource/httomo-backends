@@ -174,3 +174,12 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Generated method templates
+yaml_templates/
+
+# Generated API documentation
+/docs/source/api/
+
+# Companion checkouts used by CI integration jobs.
+/_ci/

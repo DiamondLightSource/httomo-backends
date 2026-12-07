@@ -32,7 +32,11 @@ for _libcufft_libname in _libcufft_libname_list:
 
 # Print understandable error message when library cannot be found:
 if _libcufft is None:
-    raise OSError("cufft library not found")
+    raise OSError(
+        "cuFFT library not found. This estimator requires a CUDA runtime with "
+        "cuFFT available to the system loader; see the GPU installation instructions "
+        "in docs/source/introduction/installation.rst."
+    )
 
 
 # General CUFFT error
