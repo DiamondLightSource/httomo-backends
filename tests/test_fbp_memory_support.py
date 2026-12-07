@@ -177,3 +177,24 @@ def test_fbp_output_layout_copy_is_reserved(mocker):
         recon_mask_radius=None,
     )
     assert per_slice >= 2 * 256 * 256 * np.dtype("float32").itemsize
+
+
+@pytest.mark.parametrize("budget_gib", [8, 13.8])
+def test_reported_geometry_reserves_requested_padding_and_fits_budget(
+    mocker, budget_gib
+):
+    mocker.patch.object(algorithm, "cufft_estimate_1d", return_value=0)
+    shape = (2501, 2560)
+    per, fixed = algorithm._calc_memory_bytes_FBP3d_tomobar(
+        shape, np.dtype("float32"), detector_pad=100, recon_size=2560
+    )
+    automatic, _ = algorithm._calc_memory_bytes_FBP3d_tomobar(
+        shape, np.dtype("float32"), detector_pad=True, recon_size=2560
+    )
+    # Explicit 100 pads to 2760. Automatic padding crosses the next FFT boundary;
+    # replacing one with the other during execution invalidates memory planning.
+    assert automatic > per
+    budget = int(budget_gib * 2**30)
+    rows = (budget - fixed) // per
+    assert rows > 0
+    assert rows * per + fixed <= budget < (rows + 1) * per + fixed

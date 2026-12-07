@@ -175,6 +175,11 @@ def _sino_overlap(width, **kwargs):
     """Match the library's nearest-integer, then next-even overlap rule."""
     default = inspect.signature(sino_360_to_180).parameters["overlap"].default
     overlap = kwargs.get("overlap", default)
+    side = kwargs.get("side", default)
+    if overlap is None:
+        overlap = 0 
+    if side is None:
+        side = 'left'              
     if isinstance(overlap, (bool, np.bool_)) or not isinstance(
         overlap, (int, float, np.integer, np.floating)
     ):
@@ -186,7 +191,7 @@ def _sino_overlap(width, **kwargs):
         overlap += 1
     if abs(overlap) >= width - 1:
         raise ValueError("Overlap must be less than size of the horizontal detector")
-    if kwargs.get("side", "left") not in ("left", "right"):
+    if side not in ("left", "right"):
         raise ValueError("side must be left or right")
     return overlap
 

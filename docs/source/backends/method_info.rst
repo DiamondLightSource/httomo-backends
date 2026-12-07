@@ -57,16 +57,25 @@ workspace. For a slab of ``rows`` detector rows, the estimate is
 
 It reserves the original input, float32 conversion/packing and detector padding,
 then uses the largest live-buffer requirement across preparation, filtering,
-backprojection, masking and final output packing. FFT plans remain included
-throughout the call. The default reconstruction width is the original detector
+backprojection, masking and final output packing. Both FFT workspaces remain
+conservatively included in the estimate; the wrapper releases FFT caches before
+ASTRA backprojection. The default reconstruction width is the original detector
 width; ``recon_size`` overrides it. Mask workspace is omitted when
 ``recon_mask_radius`` is ``None``.
 
 The estimator includes allocation rounding and a conservative ASTRA workspace
 allowance. CuPy allocation-hook tests cover array and FFT workspace allocations;
-ASTRA's internal device allocations require separate profiling. cuFFT workspace
-uses a representative 200-slice batch, so the estimate remains an approximation.
-CUDA context, compilation and unused memory-pool blocks are outside this model.
+ASTRA's internal allocations are checked separately by the opt-in large-volume
+tests, which sample total driver memory on an 8 GiB budget capped by the currently
+free GPU memory::
+
+    python -m pytest tests/httomolibgpu/test_fbp_large_memory.py --full
+
+These include the 2501-view, 2560-column case with explicit 100-pixel padding.
+The same detector padding must reach the estimator and reconstruction unchanged.
+cuFFT workspace uses a representative 200-slice batch, so the estimate remains
+an approximation. CUDA context, compilation and unused memory-pool blocks from
+other operations are outside this model.
 
 SIRT3d memory estimate
 ----------------------

@@ -119,7 +119,8 @@ def _calc_memory_bytes_FBP3d_tomobar(
     """Estimate FBP's peak live buffers as per-slice bytes and fixed overhead.
 
     Reserve float32 packing even for C-contiguous input, since its layout is
-    unknown here. FFT plans remain cached through reconstruction/output packing.
+    unknown here. Both FFT workspaces are conservatively reserved, even though
+    the HTTomolibGPU wrapper releases FFT caches before ASTRA backprojection.
     ASTRA workspace retains a conservative one-projection/one-volume allowance;
     it is not measured by CuPy allocation hooks. cuFFT workspace is normalised
     from a representative 200-slice batch, as in the other FFT estimates.
