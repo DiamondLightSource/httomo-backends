@@ -30,8 +30,11 @@ from httomo_backends.methods_database.packages.backends.httomolibgpu.supporting_
 from httomolibgpu.recon.algorithm import LPRec3d_tomobar
 from tomobar.reconstruction.memory import DeviceMemStack
 from tomobar._filters.ramlak import ramlak_fft_length
+from ._iterative_alignment import alignment_output_dims, estimate_alignment_memory
 
 __all__ = [
+    "_calc_memory_bytes_iterative_alignment",
+    "_calc_output_dim_iterative_alignment",
     "_calc_memory_bytes_FBP3d_tomobar",
     "_calc_memory_bytes_for_slices_LPRec3d_tomobar",
     "_calc_memory_bytes_SIRT3d_tomobar",
@@ -51,6 +54,15 @@ __all__ = [
     "_calc_padding_ADMM3d_tomobar",
     "_calc_padding_OSEM3d_tomobar",
 ]
+
+
+def _calc_memory_bytes_iterative_alignment(non_slice_dims_shape, dtype, **kwargs):
+    """Use a coarse solver-based allowance plus alignment workspace/headroom."""
+    return estimate_alignment_memory(non_slice_dims_shape, dtype, **kwargs)
+
+
+def _calc_output_dim_iterative_alignment(non_slice_dims_shape, **kwargs):
+    return alignment_output_dims(non_slice_dims_shape, **kwargs)
 
 
 def _calc_padding_FISTA3d_tomobar(**kwargs) -> Tuple[int, int]:

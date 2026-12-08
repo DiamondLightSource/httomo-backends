@@ -97,14 +97,35 @@ copy and, for the TV methods, half precision. Nonlinear diffusion requires
 policy for slab processing. This overlap is an approximation: it does not
 guarantee the same result as processing the whole volume at once.
 
-The remaining public GPU method is deferred until its execution requirements
-are supported:
+``httomolibgpu.recon.algorithm.iterative_alignment`` is registered as a GPU
+reconstruction method. Use the matching HTTomo reconstruction wrapper, which
+takes the returned volume and discards detector shifts and optional diagnostics.
+No alignment side outputs are propagated. For example::
 
-* ``iterative_alignment`` needs processing and memory support, plus handling of
-  the reconstructed volume, detector shifts and optional diagnostics.
+    - module_path: httomolibgpu.recon.algorithm
+      method: iterative_alignment
+      parameters:
+        center: null
+        reconstruction_method: SIRT
+        iterations: 10
+        reconstruction_iterations: 1
+        return_diagnostics: false
 
-These deferrals are recorded in ``httomo_backends.scripts.validate_api``. Remove
-an entry when its method is registered; the checker reports stale deferrals.
+Each sinogram block is aligned independently. Detector shifts are not shared
+across blocks or MPI ranks or applied to subsequent methods. Each block needs
+at least three detector rows and columns, including the final block. A single
+complete detector-row block gives alignment over the whole selected field.
+
+Memory planning uses a deliberately coarse allowance based on the selected
+inner solver (Landweber, SIRT, CGLS, FISTA, ADMM or OSEM), the padded working grid
+and additional projection/registration buffers. It includes 50 percent headroom
+and 64 MiB fixed workspace; regularisation receives an additional volume reserve.
+Iteration counts affect runtime rather than the peak-memory estimate. This is a
+heuristic, not an allocation bound; unusual solver options, large registration
+upsampling, CUDA contexts and cached allocations can need more memory.
+
+Future deferrals can be recorded in ``httomo_backends.scripts.validate_api``;
+the checker reports stale deferrals.
 Numerical correctness, memory estimates and pipeline execution require separate
 validation.
 
