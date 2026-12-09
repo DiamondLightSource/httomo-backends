@@ -18,13 +18,8 @@ from httomo_backends.scripts.yaml_templates_generator import build_method_templa
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("httomolib", "httomolibgpu")
 
-# Public APIs awaiting the later memory/padding and alignment integration stages.
-# Keep explicit reasons so newly exported methods cannot silently go unregistered.
-DEFERRED_METHODS = {
-    "httomolibgpu.recon.algorithm.iterative_alignment": (
-        "Needs volume/shift side outputs and processing/memory support."
-    ),
-}
+# Keep explicit reasons here if a future public API cannot yet be registered.
+DEFERRED_METHODS: dict[str, str] = {}
 
 
 def _public_api(package):
