@@ -1,0 +1,15 @@
+- method: astra
+  module_path: tomopy.recon.wrappers
+  parameters:
+    center: REQUIRED
+    recon: REQUIRED
+- method: ufo_dfi
+  module_path: tomopy.recon.wrappers
+  parameters:
+    center: REQUIRED
+    recon: REQUIRED
+- method: ufo_fbp
+  module_path: tomopy.recon.wrappers
+  parameters:
+    center: REQUIRED
+    recon: REQUIRED

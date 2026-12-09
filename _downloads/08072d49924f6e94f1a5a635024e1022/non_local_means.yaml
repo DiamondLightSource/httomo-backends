@@ -1,0 +1,8 @@
+- method: non_local_means
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    h: 0.01
+    search_radius: 2
+    patch_radius: 1
+    num_neighbours: 0
+    full_3d: true

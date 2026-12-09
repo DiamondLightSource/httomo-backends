@@ -1,0 +1,5 @@
+- method: astra
+  module_path: tomopy.recon.wrappers
+  parameters:
+    center: REQUIRED
+    recon: REQUIRED

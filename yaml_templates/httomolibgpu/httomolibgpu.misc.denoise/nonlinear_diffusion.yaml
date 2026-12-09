@@ -1,0 +1,10 @@
+- method: nonlinear_diffusion
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    sigma: 0.01
+    time_marching_parameter: 0.005
+    penalty_type: 1
+    nonnegativity: false
+    half_precision: false

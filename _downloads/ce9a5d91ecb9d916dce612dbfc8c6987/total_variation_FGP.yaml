@@ -1,0 +1,8 @@
+- method: total_variation_FGP
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    isotropic: true
+    nonnegativity: false
+    half_precision: false

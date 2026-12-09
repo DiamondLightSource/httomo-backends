@@ -1,0 +1,5 @@
+- method: ufo_dfi
+  module_path: tomopy.recon.wrappers
+  parameters:
+    center: REQUIRED
+    recon: REQUIRED

@@ -1,0 +1,60 @@
+- method: non_local_means
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    h: 0.01
+    search_radius: 2
+    patch_radius: 1
+    num_neighbours: 0
+    full_3d: true
+- method: nonlinear_diffusion
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    sigma: 0.01
+    time_marching_parameter: 0.005
+    penalty_type: 1
+    nonnegativity: false
+    half_precision: false
+- method: total_generalised_variation
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    alpha1: 1.0
+    alpha0: 2.0
+    lipschitz_const: 12.0
+    nonnegativity: false
+    half_precision: false
+- method: total_variation_FGP
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    isotropic: true
+    nonnegativity: false
+    half_precision: false
+- method: total_variation_PD
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 1.0e-05
+    iterations: 1000
+    isotropic: true
+    nonnegativity: false
+    lipschitz_const: 8.0
+    half_precision: false
+- method: total_variation_ROF
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 1.0e-05
+    iterations: 3000
+    time_marching_parameter: 0.001
+    half_precision: false
+- method: total_variation_SB
+  module_path: httomolibgpu.misc.denoise
+  parameters:
+    regularisation_parameter: 0.001
+    iterations: 150
+    isotropic: true
+    nonnegativity: false
+    half_precision: false

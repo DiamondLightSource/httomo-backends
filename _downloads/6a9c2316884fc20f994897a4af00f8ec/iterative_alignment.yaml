@@ -1,0 +1,27 @@
+- method: iterative_alignment
+  module_path: httomolibgpu.recon.algorithm
+  parameters:
+    center: ${{centering.side_outputs.centre_of_rotation}}
+    detector_pad: false
+    recon_size: null
+    recon_mask_radius: 2.0
+    alignment_cycles: 20
+    reconstruction_method: SIRT
+    reconstruction_iterations: 1
+    final_reconstruction_iterations: null
+    subsets_number: 1
+    initial: null
+    detector_shifts: null
+    solver_options: null
+    upsample_factor: 10
+    normalization: null
+    registration_backend: httomolibgpu
+    taper: true
+    registration_sigma: 0.0
+    relaxation: 1.0
+    max_shift: null
+    tolerance: 0.05
+    convergence_patience: 3
+    residual_tolerance: 0.001
+    reference_view: null
+    return_diagnostics: false

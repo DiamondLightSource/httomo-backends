@@ -1,0 +1,16 @@
+HTTomo Backends logo
+
+The mark pairs the HTTomolibGPU family's stacked tomographic slices with two
+interlocking chain links between HTTomo and Backends, representing the connection
+between HTTomo and its processing libraries. The HTTomo lettering reuses the companion SVG outlines;
+the smaller Backends suffix is also outlined, so no installed font is required.
+
+Light palette: near-black #111111, navy #10047A, purple #510C86.
+Dark palette: near-white #F4F4F5, lavender #B8B1FF, purple #C592ED.
+
+SVG: transparent, scalable, with accessible title and description.
+PNG: transparent, rendered at 3x the SVG's 922 x 140 dimensions.
+Sphinx automatically selects the light or dark SVG for the active theme.
+
+Vector assets were constructed directly from the established SVG logo system.
+Reference: httomolibgpu/docs/source/_static/logo-httomolibgpu-light.svg.
