@@ -49,7 +49,8 @@ def test_alignment_template_has_no_shift_or_diagnostic_side_outputs():
 
 
 @pytest.mark.parametrize(
-    "method", ["Landweber", "SIRT", "CGLS", "FISTA", "ADMM", "OSEM"]
+    "method",
+    ["Landweber", "SIRT", "CGLS", "FISTA", "ADMM", "OSEM", "FBP", "FBP3d_tomobar"],
 )
 def test_supported_solvers_produce_integer_positive_estimates(method):
     per_row, fixed = estimate_alignment_memory(
@@ -71,6 +72,14 @@ def test_solver_choice_changes_memory_allowance():
         < estimate("CGLS")
         < estimate("FISTA")
         < estimate("ADMM")
+    )
+
+
+def test_fbp_aliases_produce_identical_memory_estimates():
+    assert estimate_alignment_memory(
+        (180, 64), np.float32, reconstruction_method="FBP"
+    ) == estimate_alignment_memory(
+        (180, 64), np.float32, reconstruction_method="FBP3d_tomobar"
     )
 
 
@@ -147,7 +156,7 @@ def test_regularisation_gets_extra_volume_allowance(controls):
 @pytest.mark.parametrize(
     "controls,match",
     [
-        ({"reconstruction_method": "FBP"}, "reconstruction_method"),
+        ({"reconstruction_method": "unsupported"}, "reconstruction_method"),
         ({"detector_pad": -1}, "detector_pad"),
         ({"detector_pad": 1.5}, "detector_pad"),
         ({"recon_size": 0}, "recon_size"),
