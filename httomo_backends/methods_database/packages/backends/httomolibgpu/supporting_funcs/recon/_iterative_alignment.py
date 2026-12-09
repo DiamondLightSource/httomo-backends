@@ -14,6 +14,8 @@ _SOLVER_VOLUMES = {
     "FISTA": 12,
     "ADMM": 20,
     "OSEM": 8,
+    "FBP": 4,
+    "FBP3d_tomobar": 4,    
 }
 
 
