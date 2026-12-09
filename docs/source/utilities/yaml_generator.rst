@@ -107,7 +107,7 @@ No alignment side outputs are propagated. For example::
       parameters:
         center: null
         reconstruction_method: SIRT
-        iterations: 10
+        alignment_cycles: 10
         reconstruction_iterations: 1
         return_diagnostics: false
 
